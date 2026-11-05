@@ -1,5 +1,5 @@
 <main class="app-shell" [style.--cols]="45">
-  <input #turnFile id="turnFile" type="file" accept=".txt" (change)="onTurnFileSelected($event)" hidden />
+  <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
 
   @if (fileKindChoice) {
     <div class="warning-backdrop">

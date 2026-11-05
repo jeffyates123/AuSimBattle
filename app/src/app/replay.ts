@@ -7,6 +7,7 @@ import { ReplayParserService } from './services/replay-parser.service';
 import { RulesService } from './services/rules.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { BetaDataService } from './services/beta-data.service';
+import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
 import { turnArchiveName, turnNationGame } from './services/turn-archive-name';
 
 type ChipMode = 'fedNo' | 'fedType' | 'effectiveness' | 'order' | 'formation' | 'troopSpec';
@@ -82,16 +83,22 @@ export class ReplayComponent implements OnDestroy {
     this.message = '';
     this.changeDetector.markForCheck();
     try {
-      const text = await file.text();
+      const uploaded = await readTurnFile(file);
+      if (isPdfTurn(file)) {
+        saveTurnTextFile(uploaded.fileName, uploaded.text);
+      }
+      const text = uploaded.text;
+      const fileName = uploaded.fileName;
       const setup = /The Battle field/i.test(text);
       const results = /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text);
       if (setup && results) {
         this.pendingTurnText = text;
-        this.pendingTurnName = file.name;
+        this.pendingTurnName = fileName;
         this.fileKindChoice = true;
         return;
       }
       if (results) {
+        this.pendingTurnName = fileName;
         this.showResults(text, null);
         return;
       }
@@ -99,7 +106,7 @@ export class ReplayComponent implements OnDestroy {
         this.message = 'That file has neither a sim setup nor a sim result.';
         return;
       }
-      this.openSetup(text, file.name);
+      this.openSetup(text, fileName);
     } catch (error) {
       this.message = error instanceof Error ? error.message : 'Unable to read that file.';
     } finally {

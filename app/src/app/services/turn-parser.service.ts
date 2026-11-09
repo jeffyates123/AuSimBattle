@@ -380,6 +380,11 @@ export class TurnParserService {
       .filter((token) => token.length > 2 && token !== 'the' && token !== 'and');
   }
 
+  private playerName(raw: string): string | null {
+    const name = raw.split(/send some credit before/i)[0].trim().replace(/\.$/, '');
+    return name || null;
+  }
+
   private parseHeader(lines: string[], battleLine: number, simNumber: number): BattleHeader {
     let gameLine = '';
     for (let i = battleLine; i >= 0; i -= 1) {
@@ -394,13 +399,13 @@ export class TurnParserService {
     const gameMatch = gameLine.match(/Game:\s*([A-Z]{2}-\d+)/i);
     const stateMatch = gameLine.match(/Game:\s*[A-Z]{2}-\d+\s+(.+?)\s*$/i);
     const accountMatch = accountLine.match(/ACCOUNT:\s*(\d+)/i);
-    const playerMatch = playerLine.match(/^\s*Mr\s+(.+?)\.?\s*$/i);
+    const playerMatch = playerLine.match(/^\s*Mr\s+(.+?)\s*$/i);
 
     return {
       state: stateMatch ? stateMatch[1].trim() : null,
       accountId: accountMatch ? Number(accountMatch[1]) : null,
       gameId: gameMatch ? gameMatch[1].trim() : null,
-      playerName: playerMatch ? playerMatch[1].trim() : null,
+      playerName: playerMatch ? this.playerName(playerMatch[1]) : null,
       simulationNumber: simNumber,
       processDate: null,
       generalFederation: null,

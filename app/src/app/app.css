@@ -17,10 +17,13 @@
 .app-shell {
   --cols: 45;
   --board-w: calc(var(--axis-w) + (var(--cell-w) * var(--cols)) + 2px);
-  display: grid;
-  justify-items: start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 12px;
-  padding: 12px;
+  box-sizing: border-box;
+  min-height: 100vh;
+  padding: 12px 12px 64px;
 }
 
 .load-row {
@@ -76,12 +79,36 @@
   gap: 8px;
 }
 
-.bar-actions > button:first-child,
-.deploy-tools > button:first-child {
+.bar-actions > button:first-child {
   box-sizing: border-box;
   width: 124px;
   white-space: nowrap;
   text-align: center;
+}
+
+.session-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  border-top: 1px solid #2c3d58;
+  background: #10131a;
+}
+
+.session-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 
 .sheet-head {
@@ -323,11 +350,28 @@ input[type='date'] {
 }
 
 .deploy-heading {
-  display: flex;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
   gap: 8px;
   margin: 0 0 4px;
   border-bottom: 1px solid #3f5678;
+}
+
+.deploy-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: start;
+  min-width: 0;
+}
+
+.deploy-heading .app-title {
+  justify-self: center;
+}
+
+.deploy-heading .bar-actions {
+  justify-self: end;
 }
 
 .view-switch {
@@ -337,7 +381,7 @@ input[type='date'] {
 }
 
 .placed-count {
-  margin: 0 0 7px 10px;
+  margin: 0 0 0 10px;
   font-weight: 700;
   color: #d7e6ff;
   white-space: nowrap;
@@ -349,7 +393,45 @@ input[type='date'] {
   align-items: flex-start;
   justify-content: flex-end;
   gap: 4px;
+}
+
+.map-controls {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
   margin-left: auto;
+}
+
+.map-view-modes {
+  display: grid;
+  grid-template-columns: 48px;
+  gap: 2px;
+  align-self: start;
+}
+
+.map-view-modes button {
+  box-sizing: border-box;
+  width: 48px;
+  padding: 2px 0;
+  color: #9eb0c8;
+  background: #0f1a28;
+}
+
+.map-view-modes button.active {
+  color: #142033;
+  background: #d7e6ff;
+  border-color: #d7e6ff;
+}
+
+.army-chip-modes {
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  gap: 2px 4px;
+}
+
+.army-chip-modes .chip-mode {
+  width: 48px;
+  min-width: 0;
 }
 
 .chip-mode {
@@ -414,6 +496,24 @@ span.chip-mode-value {
   border-color: #d7e6ff;
 }
 
+.chip-display-picker button.army {
+  color: #d7e6cc;
+  background: #1b2b20;
+  border-color: #4f6b54;
+}
+
+.chip-display-picker button.army.has-values:not(.active) {
+  color: #e8f3df;
+  background: #2d4634;
+  border-color: #5e7d63;
+}
+
+.chip-display-picker button.army.active {
+  color: #142033;
+  background: #d5ebc8;
+  border-color: #d5ebc8;
+}
+
 .view-tab {
   margin: 0;
   border: 1px solid transparent;
@@ -433,14 +533,6 @@ span.chip-mode-value {
   background: #1a2331;
   color: #e8edf5;
   border-color: #3f5678;
-}
-
-.deploy-tools {
-  margin-left: auto;
-  margin-bottom: 4px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 
 .info-tip {
@@ -463,6 +555,13 @@ span.chip-mode-value {
   gap: 16px;
   margin: 0 0 8px;
   width: 100%;
+}
+
+.map-title {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
 }
 
 .map-heading h2 {
@@ -583,6 +682,14 @@ span.chip-mode-value {
   display: grid;
 }
 
+.selection-box {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
 .cell-chips.stacked {
   grid-template-columns: 1fr 1fr;
   grid-auto-rows: 1fr;
@@ -664,7 +771,15 @@ span.chip-mode-value {
 .palette-grid > .unit-card.next-deploy.next-paint,
 .palette-grid > .unit-card.next-deploy.next-paint.army-a-chip,
 .palette-grid > .unit-card.next-deploy.next-paint.army-b-chip,
-.palette-grid > .unit-card.next-deploy.range-selected {
+.palette-grid > .unit-card.next-deploy.range-selected,
+.cell-chips .unit-card.next-deploy,
+.cell-chips .unit-card.next-deploy.armed,
+.cell-chips .unit-card.next-deploy.armed.army-a-chip,
+.cell-chips .unit-card.next-deploy.armed.army-b-chip,
+.cell-chips .unit-card.next-deploy.last-placed,
+.cell-chips .unit-card.next-deploy.last-placed.armed,
+.cell-chips .unit-card.next-deploy.last-placed.armed.army-a-chip,
+.cell-chips .unit-card.next-deploy.last-placed.armed.army-b-chip {
   border: 2px solid #fff;
   box-shadow: inset 0 0 0 3px #fff;
 }
@@ -679,6 +794,39 @@ span.chip-mode-value {
   border: 3px solid #ff1744;
   box-shadow: inset 0 0 0 3px #ff1744;
   z-index: 6;
+}
+
+.unit-card.range-selected,
+.unit-card.range-selected.armed,
+.unit-card.range-selected.armed.army-a-chip,
+.unit-card.range-selected.armed.army-b-chip,
+.unit-card.range-selected.last-placed,
+.unit-card.range-selected.last-placed.armed,
+.unit-card.range-selected.last-placed.armed.army-a-chip,
+.unit-card.range-selected.last-placed.armed.army-b-chip,
+.palette-grid > .unit-card.next-deploy,
+.palette-grid > .unit-card.next-deploy.armed,
+.palette-grid > .unit-card.next-deploy.armed.army-a-chip,
+.palette-grid > .unit-card.next-deploy.armed.army-b-chip,
+.palette-grid > .unit-card.next-deploy.last-placed,
+.cell-chips .unit-card.next-deploy,
+.cell-chips .unit-card.next-deploy.armed,
+.cell-chips .unit-card.next-deploy.armed.army-a-chip,
+.cell-chips .unit-card.next-deploy.armed.army-b-chip,
+.cell-chips .unit-card.next-deploy.last-placed,
+.cell-chips .unit-card.next-deploy.last-placed.armed,
+.cell-chips .unit-card.next-deploy.last-placed.armed.army-a-chip,
+.cell-chips .unit-card.next-deploy.last-placed.armed.army-b-chip,
+.cell-chips .unit-card.range-selected,
+.cell-chips .unit-card.range-selected.armed,
+.cell-chips .unit-card.range-selected.armed.army-a-chip,
+.cell-chips .unit-card.range-selected.armed.army-b-chip,
+.cell-chips .unit-card.range-selected.last-placed,
+.cell-chips .unit-card.range-selected.last-placed.armed,
+.cell-chips .unit-card.range-selected.last-placed.armed.army-a-chip,
+.cell-chips .unit-card.range-selected.last-placed.armed.army-b-chip {
+  border: 2px solid #fff;
+  box-shadow: inset 0 0 0 3px #fff;
 }
 
 .cell > .unit-card,
@@ -784,7 +932,10 @@ span.chip-mode-value {
 }
 
 .status-line {
-  border-top: 1px solid #2c3d58;
-  padding-top: 8px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   color: #b9d9ff;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

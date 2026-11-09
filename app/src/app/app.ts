@@ -25,20 +25,26 @@ import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
 import { turnArchiveName } from './services/turn-archive-name';
 
 type ChipLabelMode =
-  | 'fedType'
+  | 'shortName'
+  | 'experience'
+  | 'handCombat'
+  | 'range'
+  | 'speed'
+  | 'troopSpec'
   | 'fedNo'
   | 'battalionGroup'
   | 'startAttack'
   | 'order'
   | 'additionalOrder'
   | 'formation'
-  | 'troopSpec'
   | 'altCondition'
   | 'altOrder'
   | 'altAdditionalOrder'
   | 'altFormation';
 
-type EditableChipMode = Exclude<ChipLabelMode, 'fedType' | 'fedNo' | 'troopSpec'>;
+type ArmyChipMode = 'shortName' | 'experience' | 'handCombat' | 'range' | 'speed' | 'troopSpec';
+
+type EditableChipMode = Exclude<ChipLabelMode, ArmyChipMode | 'fedNo'>;
 
 @Component({
   imports: [CommonModule, FormsModule],
@@ -48,7 +54,12 @@ type EditableChipMode = Exclude<ChipLabelMode, 'fedType' | 'fedNo' | 'troopSpec'
 })
 export class App {
   protected readonly chipDisplayModes = [
-    { value: 'fedType', label: 'Fed type', short: 'Ty', row: 1 },
+    { value: 'shortName', label: 'Short name', short: 'Sh', row: 1 },
+    { value: 'experience', label: 'Experience', short: 'EF', row: 1 },
+    { value: 'handCombat', label: 'Hand combat', short: 'HC', row: 1 },
+    { value: 'range', label: 'Range', short: 'RG', row: 1 },
+    { value: 'speed', label: 'Speed', short: 'SP', row: 1 },
+    { value: 'troopSpec', label: 'Troop spec', short: 'TS', row: 1 },
     { value: 'xy', label: 'Start X/Y', short: 'XY', row: 1 },
     { value: 'fedNo', label: 'Fed no', short: 'No', row: 1 },
     { value: 'battalionGroup', label: 'Battalion Group', short: 'BG', row: 1 },
@@ -56,7 +67,6 @@ export class App {
     { value: 'order', label: 'Order', short: 'Ord', row: 1 },
     { value: 'additionalOrder', label: 'Additional Order', short: 'Add', row: 1 },
     { value: 'formation', label: 'Formation', short: 'Form', row: 1 },
-    { value: 'troopSpec', label: 'Troop spec', short: 'TS', row: 1 },
     { value: 'destination1', label: 'Destination 1', short: 'D1', row: 1 },
     { value: 'destination2', label: 'Destination 2', short: 'D2', row: 1 },
     { value: 'altCondition', label: 'Alternative Condition', short: 'ACond', row: 2 },
@@ -89,10 +99,11 @@ export class App {
   protected turnLoadChoice: { simFiles: string[]; hasDraft: boolean } | null = null;
   protected clearAllPrompt = false;
   protected statusMessage = '';
+  protected warningMessage: string | null = null;
   protected sheetView: 'header' | 'deploy' = 'header';
-  protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'fedType';
-  protected chipLabelMode: ChipLabelMode = 'fedType';
-  protected showFedEffectiveness = false;
+  protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
+  protected chipLabelMode: ChipLabelMode = 'shortName';
+  private readonly armyChipModes = new Set<ArmyChipMode>(['shortName', 'experience', 'handCombat', 'range', 'speed', 'troopSpec']);
   protected valueEntry: {
     unitId: number;
     mode: EditableChipMode;
@@ -105,13 +116,18 @@ export class App {
   protected valueAction: { unitId: number; mode: EditableChipMode; value: number; fresh?: boolean } | null = null;
   protected chipModeMenu: { unitId: number; group?: boolean } | null = null;
   protected coordinateClearMenu: 'xy' | 'destination1' | 'destination2' | 'altDestination1' | 'altDestination2' | null = null;
+  protected readonly armyChipDisplayModes = this.chipDisplayModes.filter((mode) =>
+    this.armyChipModes.has(mode.value as ArmyChipMode),
+  );
+  protected readonly fieldChipDisplayModes = this.chipDisplayModes.filter(
+    (mode) => !this.armyChipModes.has(mode.value as ArmyChipMode),
+  );
   protected readonly chipSettingModes = this.chipDisplayModes.filter(
     (mode) =>
-      mode.value !== 'fedType' &&
+      !this.armyChipModes.has(mode.value as ArmyChipMode) &&
       mode.value !== 'fedNo' &&
       mode.value !== 'battalionGroup' &&
       mode.value !== 'xy' &&
-      mode.value !== 'troopSpec' &&
       mode.value !== 'destination1' &&
       mode.value !== 'destination2' &&
       mode.value !== 'altDestination1' &&
@@ -181,6 +197,7 @@ export class App {
   private mapDeployHover: { x: number; y: number } | null = null;
   private mapDeployPointer: { x: number; y: number } | null = null;
   private mapSelectAnchor: { x: number; y: number } | null = null;
+  private mapSelectionStartId: number | null = null;
   private mapSelectPointer: { x: number; y: number } | null = null;
   private mapSelectHover: { x: number; y: number } | null = null;
   private sheetFedNo = new Map<number, number>();
@@ -196,6 +213,7 @@ export class App {
   private armedClickAt = 0;
   private lastPaletteDragAt = 0;
   private draggingUnitId: number | null = null;
+  private shiftHeld = false;
   private activeBattleId: string | null = null;
   protected rows: MapCell[][] = [];
   protected ownByCoord = new Map<string, FederationUnit>();
@@ -421,6 +439,14 @@ export class App {
     return kind === 'own' && this.selectedMapFederations.includes(unitId);
   }
 
+  protected isMapSelectStart(unitId: number, kind: 'own' | 'enemy'): boolean {
+    return (
+      kind === 'own' &&
+      this.mapSelectionStartId === unitId &&
+      (this.mapSelectAnchor !== null || this.selectedMapFederations.includes(unitId))
+    );
+  }
+
   protected isNextDeploy(unitId: number): boolean {
     return this.nextDeployUnitId() === unitId;
   }
@@ -640,14 +666,11 @@ export class App {
     if (!unit) {
       return '';
     }
-    if (mode === 'fedType') {
-      return unit.troopCode;
+    if (this.isArmyChipMode(mode)) {
+      return this.armyChipText(unit, mode);
     }
     if (mode === 'fedNo') {
       return this.fedNoLabel(unit.id);
-    }
-    if (mode === 'troopSpec') {
-      return this.troopSpecLabel(unit);
     }
     if (this.highlightedFederationKind !== 'own') {
       return mode === 'xy' && unit.start ? `${unit.start.x}/${unit.start.y}` : '';
@@ -705,13 +728,13 @@ export class App {
   }
 
   protected selectedModeEditable(mode: (typeof this.chipDisplayModes)[number]['value']): boolean {
-    return this.highlightedFederationKind === 'own' && this.highlightedFederationId !== null && mode !== 'fedType' && mode !== 'fedNo' && mode !== 'troopSpec';
+    return this.highlightedFederationKind === 'own' && this.highlightedFederationId !== null && !this.isArmyChipMode(mode) && mode !== 'fedNo';
   }
 
   protected commitSelectedModeValue(mode: (typeof this.chipDisplayModes)[number]['value'], event: Event): void {
     const input = event.target as HTMLInputElement;
     const id = this.highlightedFederationId;
-    if (id === null || this.highlightedFederationKind !== 'own' || mode === 'fedType' || mode === 'fedNo' || mode === 'troopSpec') {
+    if (id === null || this.highlightedFederationKind !== 'own' || this.isArmyChipMode(mode) || mode === 'fedNo') {
       input.value = this.selectedModeValue(mode);
       return;
     }
@@ -777,6 +800,11 @@ export class App {
       return null;
     }
     return { x, y };
+  }
+
+  private warn(message: string): void {
+    this.warningMessage = message;
+    this.statusMessage = message;
   }
 
   private setupAreaMessage(): string {
@@ -846,12 +874,21 @@ export class App {
 
   protected onCellDrop(event: DragEvent, x: number, y: number): void {
     event.preventDefault();
+    if (event.shiftKey || this.shiftHeld) {
+      return;
+    }
     this.lastDropAt = performance.now();
     const unitId = this.droppedUnitId(event);
     if (!unitId) {
       return;
     }
     const placed = this.placements.has(unitId);
+    if (placed && !this.isDestinationMode(this.chipDisplayMode)) {
+      if (this.placeFederation(unitId, x, y) && this.mapSelectionStartId === unitId && !this.selectedMapFederations.length) {
+        this.clearMapSelectMark();
+      }
+      return;
+    }
     if (this.isDestinationMode(this.chipDisplayMode)) {
       if (this.setDestination(unitId, this.chipDisplayMode, x, y)) {
         this.selectFederation(unitId, 'own');
@@ -863,9 +900,7 @@ export class App {
       }
       return;
     }
-    if (!placed || this.chipDisplayMode === 'xy') {
-      this.placeFederation(unitId, x, y);
-    }
+    this.placeFederation(unitId, x, y);
   }
 
   private droppedUnitId(event: DragEvent): number {
@@ -900,12 +935,36 @@ export class App {
       return;
     }
     if (this.mapSelectAnchor) {
+      const movingId = this.mapSelectionStartId ?? this.armedFederationId;
+      if (movingId !== null && this.placements.has(movingId)) {
+        if (this.isDestinationMode(this.chipDisplayMode)) {
+          if (this.setDestination(movingId, this.chipDisplayMode, x, y)) {
+            this.clearMapSelectMark();
+            this.selectFederation(movingId, 'own');
+            this.statusMessage = `Set ${this.coordinateLabel(this.chipDisplayMode)} for federation ${movingId} to ${x}/${y}.`;
+          }
+          return;
+        }
+        if (!this.inSelectedSetup(x, y)) {
+          this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
+          return;
+        }
+        if (this.placeFederation(movingId, x, y)) {
+          this.clearMapSelectMark();
+        }
+        return;
+      }
       this.clearMapSelectMark();
     }
     if (this.deployRangeAnchor !== null) {
       this.deployRangeAnchor = null;
     }
-    if (this.isDestinationMode(this.chipDisplayMode) && !(this.armedUnitNeedsPlacement() && this.inSelectedSetup(x, y))) {
+    if (this.armedUnitNeedsPlacement()) {
+      if (!this.inSelectedSetup(x, y)) {
+        this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
+        return;
+      }
+    } else if (this.isDestinationMode(this.chipDisplayMode)) {
       this.placeDestination(this.chipDisplayMode, x, y);
       return;
     }
@@ -1447,10 +1506,13 @@ export class App {
   }
 
   protected chipDragEnabled(unit: FederationUnit): boolean {
-    return this.coordinateMoveEnabled() && this.isOwnUnit(unit);
+    return this.isOwnUnit(unit) && !this.shiftHeld;
   }
 
   protected chipHighlight(unitId: number, kind: 'own' | 'enemy'): 'current' | 'next' | null {
+    if (this.mapSelectAnchor || this.selectedMapFederations.length || this.deployGroup?.length) {
+      return null;
+    }
     if (unitId === this.highlightedFederationId && kind === this.highlightedFederationKind) {
       return 'current';
     }
@@ -1687,8 +1749,11 @@ export class App {
   }
 
   protected cellShadow(cell: MapCell): string {
+    return [this.specialBorderShadow(cell), this.selectionOverlay(cell)].filter(Boolean).join(', ');
+  }
+
+  protected selectionOverlay(cell: MapCell): string {
     return [
-      this.specialBorderShadow(cell),
       this.deployBoxShadow(cell.x, cell.y),
       this.mapDeployBoxShadow(cell.x, cell.y),
       this.mapSelectBoxShadow(cell.x, cell.y),
@@ -1771,12 +1836,16 @@ export class App {
     return this.enemyArmy?.name ?? null;
   }
 
+  protected isArmyChipMode(mode: (typeof this.chipDisplayModes)[number]['value']): mode is ArmyChipMode {
+    return this.armyChipModes.has(mode as ArmyChipMode);
+  }
+
   protected chipModeHasValues(mode: (typeof this.chipDisplayModes)[number]['value']): boolean {
-    if (mode === 'fedType' || mode === 'fedNo') {
+    if (mode === 'shortName' || mode === 'fedNo') {
       return (this.selectedArmy?.units.length ?? 0) > 0;
     }
-    if (mode === 'troopSpec') {
-      return [...(this.selectedArmy?.units ?? []), ...(this.enemyArmy?.units ?? [])].some((unit) => this.troopSpecLabel(unit) !== '');
+    if (this.isArmyChipMode(mode)) {
+      return [...(this.selectedArmy?.units ?? []), ...(this.enemyArmy?.units ?? [])].some((unit) => this.armyChipText(unit, mode) !== '');
     }
     for (const orderRow of this.federationOrders.values()) {
       if (this.orderFieldHasValue(orderRow, mode)) {
@@ -1842,11 +1911,6 @@ export class App {
       this.chipPositionOverride.clear();
       this.layoutRevision += 1;
     }
-    if (mode === 'fedType' && this.chipDisplayMode === 'fedType') {
-      this.showFedEffectiveness = !this.showFedEffectiveness;
-    } else {
-      this.showFedEffectiveness = false;
-    }
     if (
       mode !== 'xy' &&
       mode !== 'destination1' &&
@@ -1864,11 +1928,11 @@ export class App {
   }
 
   protected chipText(unit: FederationUnit): string {
-    if (this.chipLabelMode === 'troopSpec') {
-      return this.troopSpecLabel(unit);
+    if (this.isArmyChipMode(this.chipLabelMode)) {
+      return this.armyChipText(unit, this.chipLabelMode);
     }
-    if (!this.isOwnUnit(unit) || this.chipLabelMode === 'fedType') {
-      return this.fedTypeLabel(unit);
+    if (!this.isOwnUnit(unit)) {
+      return unit.troopCode;
     }
     if (this.chipLabelMode === 'fedNo') {
       return this.fedNoLabel(unit.id);
@@ -1908,11 +1972,21 @@ export class App {
     }
   }
 
-  private fedTypeLabel(unit: FederationUnit): string {
-    if (!this.showFedEffectiveness || unit.effectiveness === null) {
+  private armyChipText(unit: FederationUnit, mode: ArmyChipMode): string {
+    if (mode === 'shortName') {
       return unit.troopCode;
     }
-    return `${unit.troopCode} ${Math.round(unit.effectiveness)}`;
+    const armyName = this.isOwnUnit(unit) ? this.selectedArmy?.name : this.enemyArmy?.name;
+    const rule = this.rules.getBattalionRuleByShortName(armyName, unit.troopCode);
+    if (!rule) {
+      return '';
+    }
+    if (mode === 'troopSpec') {
+      return rule.troopSpecs.join(' ');
+    }
+    const value =
+      mode === 'experience' ? rule.maxTrainingExperience : mode === 'handCombat' ? rule.handToHand : mode === 'range' ? rule.range : rule.simMovement;
+    return value === null ? '' : String(value);
   }
 
   protected valueActionType(): string {
@@ -2429,9 +2503,20 @@ export class App {
     this.placements.clear();
     this.federationOrders.clear();
     this.sheetFedNo.clear();
+    this.chipPositionOverride.clear();
+    this.heldPosition.clear();
     this.highlightedFederationId = null;
+    this.armedFederationId = null;
+    this.lastPlacedFederationId = null;
+    this.valueEntry = null;
+    this.valueAction = null;
+    this.valuePaint = null;
+    this.chipModeMenu = null;
+    this.coordinateClearMenu = null;
     this.clearDeploySelection();
     this.clearMapFederationSelection();
+    this.clearMapSelectMark();
+    this.clearMapDeployAreaMark();
     this.rebuildOccupancyMaps();
     this.statusMessage = 'All federations moved back to tray and their orders were cleared.';
     this.autoSaveDraft();
@@ -2545,7 +2630,7 @@ export class App {
 
   private placeFederation(unitId: number, x: number, y: number, quiet = false): boolean {
     const reject = (message: string): boolean => {
-      this.statusMessage = message;
+      this.warn(message);
       return false;
     };
     if (!this.selectedArmySide || !this.selectedArmy) {
@@ -2647,6 +2732,7 @@ export class App {
 
   private beginMapFederationSelection(coord: Coordinate, unitId: number, shift: boolean): void {
     this.clearDeploySelection();
+    this.mapSelectionStartId = unitId;
     this.mapSelectAnchor = { x: coord.x, y: coord.y };
     this.mapSelectPointer = { x: coord.x, y: coord.y };
     this.mapSelectHover = shift ? { x: coord.x, y: coord.y } : null;
@@ -2658,6 +2744,7 @@ export class App {
 
   private finishMapFederationSelection(end: Coordinate): void {
     const start = this.mapSelectAnchor;
+    const startId = this.mapSelectionStartId;
     this.clearMapSelectMark();
     if (!start) {
       return;
@@ -2665,6 +2752,11 @@ export class App {
     this.clearDeploySelection();
     this.clearMapDeployAreaMark();
     this.selectMapFederationsInArea(start, end);
+    if (startId !== null && this.selectedMapFederations.includes(startId)) {
+      this.mapSelectionStartId = startId;
+    } else {
+      this.mapSelectionStartId = this.selectedMapFederations[0] ?? null;
+    }
   }
 
   private activeMapMoveMode(): 'xy' | 'destination1' | 'destination2' | 'altDestination1' | 'altDestination2' {
@@ -2675,7 +2767,15 @@ export class App {
     return 'xy';
   }
 
+  private keepMapSelectionStart(ids: number[]): void {
+    if (this.mapSelectionStartId !== null && ids.includes(this.mapSelectionStartId)) {
+      return;
+    }
+    this.mapSelectionStartId = ids[0] ?? null;
+  }
+
   private clearMapFederationSelection(): void {
+    this.mapSelectionStartId = null;
     if (!this.selectedMapFederations.length) {
       return;
     }
@@ -2696,14 +2796,16 @@ export class App {
     if (!inside) {
       if (mode === 'xy') {
         this.clearMapDeployAreaMark();
-        this.statusMessage = `This is not allowed. ${this.setupAreaMessage()}`;
+        this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
         return;
       }
       const started = this.mapDeployAnchor !== null;
       this.clearMapFederationSelection();
-      this.statusMessage = event.shiftKey && started
-        ? 'Selection cleared. Both clicks must be inside the allowed area.'
-        : 'Selection cleared.';
+      if (event.shiftKey && started) {
+        this.warn('Selection cleared. Both clicks must be inside the allowed area.');
+      } else {
+        this.statusMessage = 'Selection cleared.';
+      }
       return;
     }
     if (!this.mapDeployAnchor) {
@@ -2777,15 +2879,17 @@ export class App {
     }
     if (!placed) {
       this.selectedMapFederations = remaining.length ? remaining : [...units];
+      this.keepMapSelectionStart(this.selectedMapFederations);
       if (this.selectedMapFederations.length) {
         this.selectFederation(this.selectedMapFederations[0], 'own');
         this.armedFederationId = this.selectedMapFederations[0];
       }
-      this.statusMessage = 'No valid squares in that area.';
+      this.warn('No valid squares in that area.');
       return;
     }
     if (remaining.length) {
       this.selectedMapFederations = remaining;
+      this.keepMapSelectionStart(remaining);
       this.selectFederation(remaining[0], 'own');
       this.armedFederationId = remaining[0];
       this.statusMessage = `${remaining.length} fed selected, click the beginning of the area, then shift-click the other corner to deploy.`;
@@ -2849,11 +2953,8 @@ export class App {
       return;
     }
     if (!this.inSelectedSetup(x, y)) {
-      const started = this.deployAreaAnchor !== null;
-      this.clearDeploySelection();
-      this.statusMessage = event.shiftKey && started
-        ? 'Selection cleared. Both shift-clicks must be inside the deployment area.'
-        : 'Selection cleared.';
+      this.clearDeployAreaMark();
+      this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
       return;
     }
     if (!this.deployAreaAnchor) {
@@ -2989,6 +3090,11 @@ export class App {
     if (event.key !== 'Shift') {
       return;
     }
+    const held = event.type === 'keydown';
+    if (this.shiftHeld !== held) {
+      this.shiftHeld = held;
+      this.changeDetector.markForCheck();
+    }
     if (this.deployAreaAnchor && this.deployGroup?.length) {
       this.setDeployPreview(this.deployPointer, event.type === 'keydown');
     }
@@ -3050,6 +3156,9 @@ export class App {
     this.mapSelectAnchor = null;
     this.mapSelectHover = null;
     this.mapSelectPointer = null;
+    if (!this.selectedMapFederations.length) {
+      this.mapSelectionStartId = null;
+    }
   }
 
   private placeDeployGroup(start: { x: number; y: number }, end: { x: number; y: number }): void {
@@ -3164,7 +3273,7 @@ export class App {
       return false;
     }
     if (!this.onMap(x, y)) {
-      this.statusMessage = 'Coordinate must be on the battlefield.';
+      this.warn('Coordinate must be on the battlefield.');
       return false;
     }
     const orderRow = this.ensureOrderRow(unitId);
@@ -3550,7 +3659,7 @@ export class App {
       return;
     }
     if (this.entrenchmentIndexAt(x, y) >= 0) {
-      this.statusMessage = 'That square already has an entrenchment.';
+      this.warn('That square already has an entrenchment.');
       return;
     }
     const index = this.firstEmptyEntrenchment();
@@ -3657,11 +3766,6 @@ export class App {
     return this.troopFamily(unit, armyName) === 'artillery';
   }
 
-  private troopSpecLabel(unit: FederationUnit): string {
-    const armyName = this.isOwnUnit(unit) ? this.selectedArmy?.name : this.enemyArmy?.name;
-    return this.rules.getBattalionRuleByShortName(armyName, unit.troopCode)?.troopSpecs.join(' ') ?? '';
-  }
-
   private federationOrdersRecord(): Record<number, FederationOrder> {
     const result: Record<number, FederationOrder> = {};
     this.federationOrders.forEach((orderRow, id) => {
@@ -3735,11 +3839,10 @@ export class App {
     this.clearMapSelectMark();
     this.chipIndexKey = '';
     this.chipsByCell.clear();
-    this.chipDisplayMode = 'fedType';
-    this.chipLabelMode = 'fedType';
+    this.chipDisplayMode = 'shortName';
+    this.chipLabelMode = 'shortName';
     this.viewCoordinate = 'start';
     this.heldPosition.clear();
-    this.showFedEffectiveness = false;
     this.valueEntry = null;
     this.valueAction = null;
     this.valuePaint = null;

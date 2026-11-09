@@ -106,6 +106,16 @@ describe('TurnParserService battlefield', () => {
     });
   });
 
+  it('keeps the player name and drops the credit warning on the same line', () => {
+    const text = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8').replace(/\r\n/g, '\n');
+    const warned = text.replace(
+      /^\s*Mr Fred Blogs.*$/m,
+      '     Mr Jeff Yates.                          Send some credit before',
+    );
+    expect(parser.parse(warned).header.playerName).toBe('Jeff Yates');
+    expect(parser.parse(text).header.playerName).toBe('Fred Blogs');
+  });
+
   it('rejects a turn file with no battlefield', () => {
     expect(() => parser.parse('no battle here')).toThrow(/Battle field/);
   });

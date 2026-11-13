@@ -76,6 +76,20 @@ describe('TurnParserService battlefield', () => {
     expect(denmark?.units.find((unit) => unit.id === 22)?.effectiveness).toBe(9.2);
   });
 
+  it('reads effectiveness when later battalions are empty', () => {
+    const text = readFileSync(resolve(process.cwd(), '../136H1008.txt'), 'utf8');
+    const battle = parser.parse(text);
+    const holland = battle.armies.find((army) => army.name === 'Holland');
+    const portugal = battle.armies.find((army) => army.name === 'Kingdom of Portugal');
+
+    expect(holland?.units.find((unit) => unit.id === 1)).toMatchObject({ troopCode: 'Mu', effectiveness: 6 });
+    expect(holland?.units.find((unit) => unit.id === 46)?.effectiveness).toBe(4);
+    expect(portugal?.units.find((unit) => unit.id === 9)?.effectiveness).toBe(5.5);
+    expect(portugal?.units.find((unit) => unit.id === 28)?.effectiveness).toBe(3.5);
+    expect(portugal?.units.find((unit) => unit.id === 1)?.troopCode).toBe('GR');
+    expect(portugal?.units.some((unit) => unit.troopCode === 'Mc')).toBe(false);
+  });
+
   it('selects Army B when the state is deployment area B under a shorter name', () => {
     const warsaw = readFileSync(resolve(process.cwd(), '../124W0213.txt'), 'utf8');
     const shortened = warsaw.replace(/Game:\s*AU-124\s+Duchy of Warsaw/g, 'Game: AU-124                Warsaw');

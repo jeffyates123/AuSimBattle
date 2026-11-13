@@ -46,6 +46,13 @@ type ArmyChipMode = 'shortName' | 'experience' | 'handCombat' | 'range' | 'speed
 
 type EditableChipMode = Exclude<ChipLabelMode, ArmyChipMode | 'fedNo'>;
 
+type ArmyPlanState = {
+  placements: Map<number, Coordinate>;
+  federationOrders: Map<number, FederationOrder>;
+  sheetFedNo: Map<number, number>;
+  fortressEntrenchments: Array<{ x: number | null; y: number | null }>;
+};
+
 @Component({
   imports: [CommonModule, FormsModule],
   selector: 'app-root',
@@ -219,6 +226,9 @@ export class App {
   protected ownByCoord = new Map<string, FederationUnit>();
   protected enemyByCoord = new Map<string, FederationUnit>();
   private readonly formationByCode = new Map<number, string>();
+  private sidePlans: Record<ArmySide, ArmyPlanState | null> = { A: null, B: null };
+  private sidePlanSource: Record<ArmySide, 'seed' | 'draft' | 'session'> = { A: 'seed', B: 'seed' };
+  private turnOwnerSide: ArmySide | null = null;
 
   constructor(
     private readonly parser: TurnParserService,
@@ -357,6 +367,11 @@ export class App {
     if (!this.parsedTurn || !this.header) {
       return;
     }
+    const outgoingSide = this.selectedArmySide;
+    if (outgoingSide && this.selectedArmy && options?.saveDraft !== false) {
+      this.captureLivePlan(outgoingSide);
+      this.autoSaveDraft();
+    }
     const own = this.parsedTurn.armies.find((army) => army.side === side) ?? null;
     const enemy = this.parsedTurn.armies.find((army) => army.side !== side) ?? null;
     if (!own || !enemy) {
@@ -379,16 +394,25 @@ export class App {
     this.fortressEntrenchments = this.emptyFortressEntrenchments();
     this.awaitingEntrenchment = false;
 
-    const zone = this.setupZones[side];
-    own.units.forEach((unit) => {
-      if (unit.start && this.inZone(unit.start, zone) && !this.enemyHasCoord(unit.start.x, unit.start.y)) {
-        this.placements.set(unit.id, { ...unit.start });
+    let selectedPlan = this.sidePlans[side];
+    if (
+      options?.restoreDraft !== false &&
+      this.turnOwnerSide === side &&
+      this.sidePlanSource[side] !== 'session'
+    ) {
+      const draftPlan = this.planFromDraft(side, own);
+      if (draftPlan) {
+        selectedPlan = draftPlan;
+        this.sidePlans[side] = draftPlan;
+        this.sidePlanSource[side] = 'draft';
       }
-    });
-
-    if (options?.restoreDraft !== false) {
-      this.tryRestoreDraft();
     }
+    if (!selectedPlan) {
+      selectedPlan = this.seedPlanFromTurn(side, own);
+      this.sidePlans[side] = selectedPlan;
+      this.sidePlanSource[side] = 'seed';
+    }
+    this.applyPlanToLive(side, own, selectedPlan);
     this.ensureSheetNumbersForPlaced();
     this.rebuildOccupancyMaps();
     if (options?.saveDraft !== false) {
@@ -662,6 +686,7 @@ export class App {
     if (id === null) {
       return '';
     }
+    const kind = this.highlightedFederationKind;
     const unit = this.federationUnit(id, this.highlightedFederationKind);
     if (!unit) {
       return '';
@@ -670,17 +695,18 @@ export class App {
       return this.armyChipText(unit, mode);
     }
     if (mode === 'fedNo') {
-      return this.fedNoLabel(unit.id);
+      return this.fedNoLabel(unit.id, kind);
     }
-    if (this.highlightedFederationKind !== 'own') {
-      return mode === 'xy' && unit.start ? `${unit.start.x}/${unit.start.y}` : '';
-    }
-    const row = this.orderRowFor(id);
+    const row = kind === 'own' ? this.orderRowFor(id) : this.enemyOrderRowFor(id);
     if (mode === 'xy') {
       if (row && (row.start.x !== null || row.start.y !== null)) {
         return this.formatCoordinate(row.start);
       }
-      const placed = this.placements.get(id);
+      if (kind === 'own') {
+        const placed = this.placements.get(id);
+        return placed ? `${placed.x}/${placed.y}` : '';
+      }
+      const placed = this.enemyStartCoordinate(unit) ?? unit.start;
       return placed ? `${placed.x}/${placed.y}` : '';
     }
     if (!row) {
@@ -1487,11 +1513,19 @@ export class App {
       this.addOwnChip(occupied, coord.x, coord.y, unit);
     }
 
-    this.enemyByCoord.forEach((unit, cellKey) => {
-      if (!occupied.has(cellKey)) {
-        this.chipsByCell.set(cellKey, [{ kind: 'enemy', unit }]);
+    for (const unit of this.enemyArmy?.units ?? []) {
+      const coord = this.displayedEnemyCoordinate(unit);
+      if (!coord) {
+        continue;
       }
-    });
+      const cellKey = this.coordKey(coord.x, coord.y);
+      const existing = this.chipsByCell.get(cellKey);
+      if (existing) {
+        existing.push({ kind: 'enemy', unit });
+        continue;
+      }
+      this.chipsByCell.set(cellKey, [{ kind: 'enemy', unit }]);
+    }
   }
 
   private addOwnChip(occupied: Set<string>, x: number, y: number, unit: FederationUnit): void {
@@ -1666,11 +1700,23 @@ export class App {
     return this.orderCoordinate(unit, 'start') ?? placed;
   }
 
+  private displayedEnemyCoordinate(unit: FederationUnit): Coordinate | null {
+    const viewed = this.orderCoordinate(unit, this.viewCoordinate, 'enemy');
+    if (viewed) {
+      return viewed;
+    }
+    if (this.viewCoordinate === 'start') {
+      return this.enemyStartCoordinate(unit) ?? unit.start ?? null;
+    }
+    return null;
+  }
+
   private orderCoordinate(
     unit: FederationUnit,
     source: 'start' | 'destination1' | 'destination2' | 'altDestination1' | 'altDestination2',
+    kind: 'own' | 'enemy' = 'own',
   ): Coordinate | null {
-    const orderRow = this.orderRowFor(unit.id);
+    const orderRow = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
     if (!orderRow) {
       return null;
     }
@@ -1688,6 +1734,30 @@ export class App {
       return null;
     }
     return { x: value.x, y: value.y };
+  }
+
+  private enemyOrderRowFor(id: number): FederationOrder | undefined {
+    const enemySide = this.enemySide();
+    if (!enemySide) {
+      return undefined;
+    }
+    return this.sidePlans[enemySide]?.federationOrders.get(id);
+  }
+
+  private enemyStartCoordinate(unit: FederationUnit): Coordinate | null {
+    const enemySide = this.enemySide();
+    if (!enemySide) {
+      return null;
+    }
+    const planned = this.sidePlans[enemySide]?.placements.get(unit.id);
+    return planned ? { x: planned.x, y: planned.y } : null;
+  }
+
+  private enemySide(): ArmySide | null {
+    if (!this.selectedArmySide) {
+      return null;
+    }
+    return this.selectedArmySide === 'A' ? 'B' : 'A';
   }
 
   protected cellFeatureClass(cell: MapCell): string {
@@ -1852,6 +1922,14 @@ export class App {
         return true;
       }
     }
+    const enemySide = this.enemySide();
+    if (enemySide) {
+      for (const orderRow of this.sidePlans[enemySide]?.federationOrders.values() ?? []) {
+        if (this.orderFieldHasValue(orderRow, mode)) {
+          return true;
+        }
+      }
+    }
     return false;
   }
 
@@ -1928,19 +2006,17 @@ export class App {
   }
 
   protected chipText(unit: FederationUnit): string {
+    const kind: 'own' | 'enemy' = this.isOwnUnit(unit) ? 'own' : 'enemy';
     if (this.isArmyChipMode(this.chipLabelMode)) {
       return this.armyChipText(unit, this.chipLabelMode);
     }
-    if (!this.isOwnUnit(unit)) {
-      return unit.troopCode;
-    }
     if (this.chipLabelMode === 'fedNo') {
-      return this.fedNoLabel(unit.id);
+      return this.fedNoLabel(unit.id, kind);
     }
     if ((this.chipLabelMode === 'formation' || this.chipLabelMode === 'altFormation') && this.columnFormationOnly(unit)) {
       return 'Co';
     }
-    const orderRow = this.orderRowFor(unit.id);
+    const orderRow = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
     if (!orderRow) {
       if (this.chipLabelMode === 'order') {
         return '0';
@@ -1976,6 +2052,9 @@ export class App {
     if (mode === 'shortName') {
       return unit.troopCode;
     }
+    if (mode === 'experience') {
+      return unit.effectiveness === null ? '' : String(Math.round(unit.effectiveness));
+    }
     const armyName = this.isOwnUnit(unit) ? this.selectedArmy?.name : this.enemyArmy?.name;
     const rule = this.rules.getBattalionRuleByShortName(armyName, unit.troopCode);
     if (!rule) {
@@ -1984,8 +2063,7 @@ export class App {
     if (mode === 'troopSpec') {
       return rule.troopSpecs.join(' ');
     }
-    const value =
-      mode === 'experience' ? rule.maxTrainingExperience : mode === 'handCombat' ? rule.handToHand : mode === 'range' ? rule.range : rule.simMovement;
+    const value = mode === 'handCombat' ? rule.handToHand : mode === 'range' ? rule.range : rule.simMovement;
     return value === null ? '' : String(value);
   }
 
@@ -2544,8 +2622,14 @@ export class App {
     this.autoSaveDraft();
   }
 
-  private fedNoLabel(unitId: number): string {
-    const fedNo = this.sheetFedNo.get(unitId);
+  private fedNoLabel(unitId: number, kind: 'own' | 'enemy' = 'own'): string {
+    const fedNo =
+      kind === 'own'
+        ? this.sheetFedNo.get(unitId)
+        : (() => {
+            const side = this.enemySide();
+            return side ? this.sidePlans[side]?.sheetFedNo.get(unitId) : undefined;
+          })();
     return fedNo ? String(fedNo) : '';
   }
 
@@ -2647,10 +2731,6 @@ export class App {
     const fortressMessage = this.fortressPlacementRejection(unitId, x, y);
     if (fortressMessage?.includes('fortress wall')) {
       return reject(fortressMessage);
-    }
-
-    if (this.enemyHasCoord(x, y)) {
-      return reject('Drop rejected: enemy federation occupies that coordinate.');
     }
 
     if (fortressMessage) {
@@ -2846,9 +2926,6 @@ export class App {
     if (mode === 'xy') {
       for (const unitId of units) {
         const cell = cells.find((candidate) => {
-          if (this.enemyHasCoord(candidate.x, candidate.y)) {
-            return false;
-          }
           const occupant = this.ownByCoord.get(this.coordKey(candidate.x, candidate.y));
           if (occupant && !selected.has(occupant.id)) {
             return false;
@@ -3172,7 +3249,6 @@ export class App {
         break;
       }
       if (
-        this.enemyHasCoord(cell.x, cell.y) ||
         this.ownByCoord.has(this.coordKey(cell.x, cell.y)) ||
         this.fortressPlacementRejection(group[0], cell.x, cell.y)
       ) {
@@ -3225,7 +3301,8 @@ export class App {
     if (kind === 'own') {
       return this.placements.get(unitId) ?? null;
     }
-    return this.enemyArmy?.units.find((unit) => unit.id === unitId)?.start ?? null;
+    const enemy = this.enemyArmy?.units.find((unit) => unit.id === unitId);
+    return enemy ? this.displayedEnemyCoordinate(enemy) : null;
   }
 
   private clearDeploySelection(): void {
@@ -3326,11 +3403,22 @@ export class App {
       return null;
     }
     const zone = this.setupZones[this.selectedArmySide];
+    const enemySide = this.enemySide();
+    const enemyPlanCount = enemySide ? (this.sidePlans[enemySide]?.placements.size ?? 0) : 0;
+    if (!enemySide || enemyPlanCount < 1) {
+      return {
+        minX: Math.max(1, zone.minX - 1),
+        maxX: Math.min(this.mapWidth, zone.maxX + 1),
+        minY: Math.max(1, zone.minY - 1),
+        maxY: Math.min(this.mapHeight, zone.maxY + 1),
+      };
+    }
+    const enemyZone = this.setupZones[enemySide];
     return {
-      minX: Math.max(1, zone.minX - 1),
-      maxX: Math.min(this.mapWidth, zone.maxX + 1),
-      minY: Math.max(1, zone.minY - 1),
-      maxY: Math.min(this.mapHeight, zone.maxY + 1),
+      minX: Math.max(1, Math.min(zone.minX, enemyZone.minX) - 1),
+      maxX: Math.min(this.mapWidth, Math.max(zone.maxX, enemyZone.maxX) + 1),
+      minY: Math.max(1, Math.min(zone.minY, enemyZone.minY) - 1),
+      maxY: Math.min(this.mapHeight, Math.max(zone.maxY, enemyZone.maxY) + 1),
     };
   }
 
@@ -3359,17 +3447,127 @@ export class App {
 
     if (this.enemyArmy) {
       this.enemyArmy.units.forEach((unit) => {
-        if (unit.start) {
-          this.enemyByCoord.set(this.coordKey(unit.start.x, unit.start.y), unit);
+        const coord = this.enemyStartCoordinate(unit) ?? unit.start;
+        if (coord) {
+          this.enemyByCoord.set(this.coordKey(coord.x, coord.y), unit);
         }
       });
     }
+  }
+
+  private emptyPlanState(): ArmyPlanState {
+    return {
+      placements: new Map<number, Coordinate>(),
+      federationOrders: new Map<number, FederationOrder>(),
+      sheetFedNo: new Map<number, number>(),
+      fortressEntrenchments: this.emptyFortressEntrenchments(),
+    };
+  }
+
+  private captureLivePlan(side: ArmySide): void {
+    const placements = new Map<number, Coordinate>();
+    this.placements.forEach((coord, id) => {
+      placements.set(id, { x: coord.x, y: coord.y });
+    });
+    const federationOrders = new Map<number, FederationOrder>();
+    this.federationOrders.forEach((row, id) => {
+      federationOrders.set(id, this.normalizeFederationOrder(row));
+    });
+    const sheetFedNo = new Map<number, number>();
+    this.sheetFedNo.forEach((fedNo, id) => {
+      sheetFedNo.set(id, fedNo);
+    });
+    this.sidePlans[side] = {
+      placements,
+      federationOrders,
+      sheetFedNo,
+      fortressEntrenchments: this.keptFortressEntrenchments(),
+    };
+    this.sidePlanSource[side] = 'session';
+  }
+
+  private applyPlanToLive(side: ArmySide, army: ArmyData, plan: ArmyPlanState): void {
+    const zone = this.setupZones[side];
+    this.placements = new Map<number, Coordinate>();
+    this.federationOrders = new Map<number, FederationOrder>();
+    this.sheetFedNo = new Map<number, number>();
+    this.fortressEntrenchments = this.emptyFortressEntrenchments();
+    this.awaitingEntrenchment = false;
+    const units = new Set(army.units.map((unit) => unit.id));
+    plan.placements.forEach((coord, unitId) => {
+      if (units.has(unitId) && this.inZone(coord, zone)) {
+        this.placements.set(unitId, { x: coord.x, y: coord.y });
+      }
+    });
+    plan.federationOrders.forEach((orderRow, unitId) => {
+      if (!units.has(unitId)) {
+        return;
+      }
+      this.federationOrders.set(unitId, this.normalizeFederationOrder(orderRow));
+    });
+    plan.sheetFedNo.forEach((fedNo, unitId) => {
+      if (this.placements.has(unitId) && fedNo >= 1 && fedNo <= 110) {
+        this.sheetFedNo.set(unitId, fedNo);
+      }
+    });
+    this.fortressEntrenchments = this.keptFortressEntrenchments(plan.fortressEntrenchments);
+  }
+
+  private seedPlanFromTurn(side: ArmySide, army: ArmyData): ArmyPlanState {
+    const plan = this.emptyPlanState();
+    const zone = this.setupZones[side];
+    army.units.forEach((unit) => {
+      if (unit.start && this.inZone(unit.start, zone) && !this.enemyHasCoord(unit.start.x, unit.start.y)) {
+        plan.placements.set(unit.id, { x: unit.start.x, y: unit.start.y });
+      }
+    });
+    return plan;
+  }
+
+  private planFromDraft(side: ArmySide, army: ArmyData): ArmyPlanState | null {
+    if (!this.header) {
+      return null;
+    }
+    const gameId = this.header.gameId ?? 'unknown';
+    const sim = this.header.simulationNumber ?? 0;
+    const draft = this.draft.load(gameId, sim, side);
+    if (!draft) {
+      return null;
+    }
+    const zone = this.setupZones[side];
+    const plan = this.emptyPlanState();
+    const units = new Set(army.units.map((unit) => unit.id));
+    Object.entries(draft.placements ?? {}).forEach(([unitIdText, coord]) => {
+      const unitId = Number(unitIdText);
+      if (!units.has(unitId) || !coord || !this.inZone(coord, zone)) {
+        return;
+      }
+      plan.placements.set(unitId, { x: coord.x, y: coord.y });
+    });
+    Object.values(draft.federationOrders ?? {}).forEach((orderRow) => {
+      if (!orderRow || !units.has(orderRow.federation)) {
+        return;
+      }
+      plan.federationOrders.set(orderRow.federation, this.normalizeFederationOrder(orderRow));
+    });
+    Object.entries(draft.sheetFedNos ?? {}).forEach(([unitIdText, fedNo]) => {
+      const unitId = Number(unitIdText);
+      const number = Number(fedNo);
+      if (plan.placements.has(unitId) && number >= 1 && number <= 110) {
+        plan.sheetFedNo.set(unitId, number);
+      }
+    });
+    if (draft.fortressEntrenchments?.length) {
+      plan.fortressEntrenchments = this.keptFortressEntrenchments(draft.fortressEntrenchments);
+    }
+    return plan;
   }
 
   private autoSaveDraft(): void {
     if (!this.header || !this.selectedArmySide) {
       return;
     }
+    this.captureLivePlan(this.selectedArmySide);
     const gameId = this.header.gameId ?? 'unknown';
     const sim = this.header.simulationNumber ?? 0;
     const placementsRecord: Record<number, Coordinate> = {};
@@ -3412,7 +3610,7 @@ export class App {
     this.sheetFedNo = new Map<number, number>();
     this.selectedArmy.units.forEach((unit) => {
       const coord = draft.placements[unit.id];
-      if (coord && this.inZone(coord, zone) && !this.enemyHasCoord(coord.x, coord.y)) {
+      if (coord && this.inZone(coord, zone)) {
         this.placements.set(unit.id, { x: coord.x, y: coord.y });
       }
     });
@@ -3821,6 +4019,7 @@ export class App {
       this.header.processDate = new Date().toISOString().slice(0, 10);
     }
     const preferredArmySide: ArmySide = this.header.army === 'Army B' ? 'B' : 'A';
+    this.turnOwnerSide = preferredArmySide;
     this.fortressEntrenchments = this.emptyFortressEntrenchments();
     this.awaitingEntrenchment = false;
     this.header.army = preferredArmySide === 'A' ? 'Army A' : 'Army B';
@@ -3829,6 +4028,8 @@ export class App {
     this.enemyArmy = null;
     this.placements = new Map<number, Coordinate>();
     this.federationOrders = new Map<number, FederationOrder>();
+    this.sidePlans = { A: null, B: null };
+    this.sidePlanSource = { A: 'seed', B: 'seed' };
     this.rows = this.buildRows(this.parsedTurn.mapCells);
     this.ownByCoord = new Map<string, FederationUnit>();
     this.enemyByCoord = new Map<string, FederationUnit>();
@@ -3847,6 +4048,10 @@ export class App {
     this.valueAction = null;
     this.valuePaint = null;
     this.chipModeMenu = null;
+    this.parsedTurn.armies.forEach((army) => {
+      this.sidePlans[army.side] = this.seedPlanFromTurn(army.side, army);
+      this.sidePlanSource[army.side] = 'seed';
+    });
     if (this.parsedTurn.armies.length) {
       this.pickArmy(preferredArmySide, { restoreDraft: false, saveDraft: false });
       return;

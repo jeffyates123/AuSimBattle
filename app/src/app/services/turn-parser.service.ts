@@ -24,7 +24,7 @@ export class TurnParserService {
     const mapCells = this.parseMap(lines, battle.mapStart);
     const battleBrief = this.parseBattleBrief(lines, battle.mapStart);
     const header = this.parseHeader(lines, battle.headerLine, battle.simNumber);
-    const armies = this.parseArmies(lines, battleBrief);
+    const armies = this.parseArmies(lines, battleBrief, battle.headerLine, battle.simNumber);
     header.army = this.armyFromState(header.state, battleBrief) === 'A' ? 'Army A' : 'Army B';
 
     return {
@@ -243,39 +243,45 @@ export class TurnParserService {
     return points;
   }
 
-  private parseArmies(lines: string[], brief: BattleBrief): ArmyData[] {
+  private parseArmies(lines: string[], brief: BattleBrief, battleHeaderLine: number, simNumber: number): ArmyData[] {
     const sideAName = brief.deploymentAreaA.name ?? 'Army A';
     const sideBName = brief.deploymentAreaB.name ?? 'Army B';
+    const sectionEnd = this.battleSectionEnd(lines, battleHeaderLine, simNumber);
 
     return [
       {
         side: 'A',
         name: sideAName,
-        units: this.parseFederationUnitsForNation(lines, sideAName),
+        units: this.parseFederationUnitsForNation(lines, sideAName, battleHeaderLine, sectionEnd),
       },
       {
         side: 'B',
         name: sideBName,
-        units: this.parseFederationUnitsForNation(lines, sideBName),
+        units: this.parseFederationUnitsForNation(lines, sideBName, battleHeaderLine, sectionEnd),
       },
     ];
   }
 
-  private parseFederationUnitsForNation(lines: string[], nationName: string): FederationUnit[] {
+  private parseFederationUnitsForNation(
+    lines: string[],
+    nationName: string,
+    sectionStart: number,
+    sectionEnd: number,
+  ): FederationUnit[] {
     const units = new Map<number, FederationUnit>();
     const targetKey = this.normalizeName(nationName);
     if (!targetKey) {
       return [];
     }
 
-    for (let i = 0; i < lines.length; i += 1) {
+    for (let i = sectionStart; i < sectionEnd; i += 1) {
       const heading = (lines[i] ?? '').trim();
       const headingMatch = heading.match(/^Battalion Groups of\s+(.+)$/i);
       if (!headingMatch || this.normalizeName(headingMatch[1]) !== targetKey) {
         continue;
       }
 
-      for (let j = i + 1; j < lines.length; j += 1) {
+      for (let j = i + 1; j < sectionEnd; j += 1) {
         const line = lines[j] ?? '';
         const trimmed = line.trim();
         if (!trimmed) {
@@ -301,7 +307,7 @@ export class TurnParserService {
           continue;
         }
 
-        const entryRegex = /(\d+)\s+([A-Za-z]{2})(?:\s+(?:\d+\s+\d+\s+){4}(\d+),(\d+))?/g;
+        const entryRegex = /(\d+)\s+([A-Za-z]{2})(?:\s+(?:(?:\d+|-)\s+(?:\d+|---)\s+){4}(\d+),(\d+))?/g;
         let match = entryRegex.exec(trimmed);
         while (match) {
           const id = Number(match[1]);
@@ -323,6 +329,17 @@ export class TurnParserService {
     }
 
     return [...units.values()].sort((a, b) => a.id - b.id);
+  }
+
+  private battleSectionEnd(lines: string[], headerLine: number, simNumber: number): number {
+    const nextBattle = /^\s*(?:Mathematical|Simulated)\s+battle No\.\s*(\d+)/i;
+    for (let i = headerLine + 1; i < lines.length; i += 1) {
+      const match = (lines[i] ?? '').match(nextBattle);
+      if (match && Number(match[1]) !== simNumber) {
+        return i;
+      }
+    }
+    return lines.length;
   }
 
   private emptyDeploymentArea(side: ArmySide): DeploymentAreaBrief {

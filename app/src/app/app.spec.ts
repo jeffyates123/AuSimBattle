@@ -46,7 +46,7 @@ describe('App', () => {
     const unit = app.selectedArmy?.units.find((item) => item.id === 9);
     expect(app.chipText(unit!)).toBe('GR');
     app.selectChipMode('experience');
-    expect(app.chipText(unit!)).toBe('8');
+    expect(app.chipText(unit!)).toBe('9');
     app.selectChipMode('handCombat');
     expect(app.chipText(unit!)).toBe('6');
     app.selectChipMode('range');
@@ -1150,5 +1150,90 @@ describe('App', () => {
     expect(app.getUnplacedUnits().length).toBe(app.selectedArmy?.units.length);
     expect(app.cellChips(zone.minX, zone.minY).some((chip) => chip.kind === 'own')).toBe(false);
     expect(app.cellChips(4, 20).some((chip) => chip.unit.id === first.id)).toBe(false);
+  });
+
+  it('keeps the switched-away army as read-only overlay with its saved values', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own' | 'enemy'): void;
+      selectChipMode(mode: 'order' | 'shortName'): void;
+      commitSelectedModeValue(mode: 'order', event: Event): void;
+      selectedModeValue(mode: 'order'): string;
+      selectedModeEditable(mode: 'order'): boolean;
+      setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
+      selectedArmySide: 'A' | 'B';
+      getUnplacedUnits(): Array<{ id: number }>;
+      cellChips(x: number, y: number): Array<{ unit: { id: number }; kind: 'own' | 'enemy' }>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    const click = new MouseEvent('click');
+    const zoneA = app.setupZones.A;
+    const first = app.getUnplacedUnits()[0];
+    app.onPaletteUnitClick(click, first.id);
+    app.onCellClick(click, zoneA.minX, zoneA.minY);
+    app.selectChipMode('order');
+    app.onPaletteUnitClick(click, first.id);
+    const input = document.createElement('input');
+    input.value = '34';
+    app.commitSelectedModeValue('order', { target: input } as unknown as Event);
+
+    app.onArmySelected('Army B');
+    expect(app.selectedArmySide).toBe('B');
+    const overlayChip = app.cellChips(zoneA.minX, zoneA.minY).find((chip) => chip.unit.id === first.id);
+    expect(overlayChip?.kind).toBe('enemy');
+    app.onChipClick(click, first.id, 'enemy');
+    expect(app.selectedModeValue('order')).toBe('34');
+    expect(app.selectedModeEditable('order')).toBe(false);
+  });
+
+  it('shows stacked chips on a shared destination and expands zoom to both setup zones after opponent deploys', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      selectChipMode(mode: 'destination1'): void;
+      writeCoordinate(
+        unitId: number,
+        mode: 'xy' | 'destination1' | 'destination2' | 'altDestination1' | 'altDestination2',
+        coord: { x: number; y: number } | null,
+      ): void;
+      toggleMapZoom(): void;
+      visibleRows(): Array<Array<{ x: number; y: number }>>;
+      selectedArmy: { units: Array<{ id: number }> } | null;
+      cellChips(x: number, y: number): Array<{ unit: { id: number }; kind: 'own' | 'enemy' }>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    const click = new MouseEvent('click');
+
+    const firstA = app.selectedArmy!.units[0]!;
+    app.onPaletteUnitClick(click, firstA.id);
+    app.onCellClick(click, 11, 1);
+    app.writeCoordinate(firstA.id, 'destination1', { x: 20, y: 20 });
+    app.selectChipMode('destination1');
+
+    app.toggleMapZoom();
+    const rowsBefore = app.visibleRows().length;
+    expect(rowsBefore).toBe(11);
+
+    app.onArmySelected('Army B');
+    const rowsAfter = app.visibleRows().length;
+    expect(rowsAfter).toBeGreaterThan(rowsBefore);
+
+    const firstB = app.selectedArmy!.units[0]!;
+    app.writeCoordinate(firstB.id, 'destination1', { x: 20, y: 20 });
+    app.selectChipMode('destination1');
+    const stacked = app.cellChips(20, 20);
+    expect(stacked.some((chip) => chip.kind === 'own')).toBe(true);
+    expect(stacked.some((chip) => chip.kind === 'enemy')).toBe(true);
   });
 });

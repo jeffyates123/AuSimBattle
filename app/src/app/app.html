@@ -458,7 +458,7 @@
               @if (cellChips(cell.x, cell.y); as chips) {
                 @if (chips.length) {
                   <div class="cell-chips" [class.stacked]="chips.length > 1">
-                    @for (occupant of chips; track occupant.unit.id) {
+                    @for (occupant of chips; track occupant.kind + '-' + occupant.unit.id) {
                       <div
                         class="unit-card"
                         [class.own]="occupant.kind === 'own'"

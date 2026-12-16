@@ -46,3 +46,60 @@ export function turnArchiveFolder(fileName: string): string | null {
   const match = fileName.match(/^([A-Z]{2}-\d+_[A-Z]_\d{4}_Sim\d+)_(?:Setup|Battle)\.txt$/);
   return match?.[1] ?? null;
 }
+
+export function turnShortCodeFromName(fileName: string): string | null {
+  const base = fileName.split(/[/\\]/).pop() ?? fileName;
+  const match = base.match(/^(\d+)([A-Za-z])(\d{2})(\d{2})(?:\.[^.]+)?$/i);
+  if (!match) {
+    return null;
+  }
+  const month = Number(match[3]);
+  if (month < 1 || month > 12) {
+    return null;
+  }
+  return `${match[1]}${match[2].toUpperCase()}${match[3]}${match[4]}`;
+}
+
+export function turnShortCode(text: string): string | null {
+  const identity = turnNationGame(text);
+  const monthMatch = text.match(/Month:\s*([A-Za-z]+)\s+(\d{4})/i);
+  if (!identity || !monthMatch) {
+    return null;
+  }
+  const month = MONTHS[monthMatch[1].toLowerCase()];
+  if (!month) {
+    return null;
+  }
+  const gameDigits = identity.gameNo.split('-')[1] ?? '';
+  return `${gameDigits}${identity.letter}${month}${monthMatch[2].slice(-2)}`;
+}
+
+export function nextTurnShortCode(code: string): string | null {
+  const match = code.match(/^(\d+)([A-Z])(\d{2})(\d{2})$/);
+  if (!match) {
+    return null;
+  }
+  let month = Number(match[3]);
+  let year = Number(match[4]);
+  if (month < 1 || month > 12) {
+    return null;
+  }
+  month += 1;
+  if (month > 12) {
+    month = 1;
+    year = (year + 1) % 100;
+  }
+  return `${match[1]}${match[2]}${String(month).padStart(2, '0')}${String(year).padStart(2, '0')}`;
+}
+
+export function expectedResultsCode(fileName: string, text: string): string | null {
+  const code = turnShortCodeFromName(fileName) ?? turnShortCode(text);
+  return code ? nextTurnShortCode(code) : null;
+}
+
+export function missingResultsPrompt(code: string | null): string {
+  if (!code) {
+    return 'The next results turn was not found. Choose the results file.';
+  }
+  return `Results turn ${code}.txt or ${code}.pdf was not found. Choose that file.`;
+}

@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component } from '@angular/core';
 import { Router } from '@angular/router';
 import { BetaDataService, BattleSummary } from './services/beta-data.service';
-import { AuthService } from './services/auth.service';
+import { AuthService, signInDisabled } from './services/auth.service';
 
 @Component({
   selector: 'app-admin',
@@ -61,6 +61,10 @@ export class AdminComponent {
   protected async logout(): Promise<void> {
     await this.auth.logout();
     await this.router.navigateByUrl('/login');
+  }
+
+  protected canSignOut(): boolean {
+    return !signInDisabled;
   }
 
   protected async openPlanner(): Promise<void> {

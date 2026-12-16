@@ -1,8 +1,8 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import crypto from 'node:crypto';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,123 +14,18 @@ const app = express();
 app.disable('x-powered-by');
 app.use(express.json({ limit: '25mb' }));
 
-const sessions = new Map();
-const sessionCookie = 'ausim_session';
-const cookieSecure = process.env.COOKIE_SECURE !== 'false';
-const sessionTtlMs = Number(process.env.SESSION_TTL_HOURS ?? 24) * 60 * 60 * 1000;
-
-const users = [
-  {
-    username: 'autest',
-    isAdmin: false,
-    password: requiredEnv('AUTH_AUTEST_PASSWORD'),
-  },
-  {
-    username: 'auAdmin',
-    isAdmin: true,
-    password: requiredEnv('AUTH_AUADMIN_PASSWORD'),
-  },
-].map((user) => ({
-  ...user,
-  salt: crypto.randomBytes(16),
-}));
-
-async function hashPassword(password, salt) {
-  return new Promise((resolve, reject) => {
-    crypto.scrypt(password, salt, 64, (error, key) => {
-      if (error) {
-        reject(error);
-        return;
-      }
-      resolve(key);
-    });
-  });
-}
-
-async function validatePassword(password, user) {
-  const expected = await hashPassword(user.password, user.salt);
-  const candidate = await hashPassword(password, user.salt);
-  return crypto.timingSafeEqual(expected, candidate);
-}
-
-function requiredEnv(name) {
-  const value = process.env[name];
-  if (!value) {
-    throw new Error(`Missing required environment variable ${name}`);
-  }
-  return value;
-}
+const localSession = Object.freeze({
+  username: 'local',
+  isAdmin: true,
+  displayName: 'Local',
+});
 
 function jsonError(response, status, message) {
   response.status(status).json({ error: message });
 }
 
-function parseCookie(header) {
-  if (!header) {
-    return {};
-  }
-  return Object.fromEntries(
-    header
-      .split(';')
-      .map((item) => item.trim().split('='))
-      .filter((parts) => parts.length === 2)
-      .map(([key, value]) => [decodeURIComponent(key), decodeURIComponent(value)]),
-  );
-}
-
-function setSessionCookie(response, token) {
-  const attrs = [
-    `${sessionCookie}=${encodeURIComponent(token)}`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    `Max-Age=${Math.floor(sessionTtlMs / 1000)}`,
-  ];
-  if (cookieSecure) {
-    attrs.push('Secure');
-  }
-  response.setHeader('Set-Cookie', attrs.join('; '));
-}
-
-function clearSessionCookie(response) {
-  const attrs = [
-    `${sessionCookie}=`,
-    'Path=/',
-    'HttpOnly',
-    'SameSite=Lax',
-    'Max-Age=0',
-  ];
-  if (cookieSecure) {
-    attrs.push('Secure');
-  }
-  response.setHeader('Set-Cookie', attrs.join('; '));
-}
-
-function readSession(request) {
-  const cookies = parseCookie(request.headers.cookie);
-  const token = cookies[sessionCookie];
-  if (!token) {
-    return null;
-  }
-  const session = sessions.get(token);
-  if (!session) {
-    return null;
-  }
-  if (Date.now() > session.expiresAt) {
-    sessions.delete(token);
-    return null;
-  }
-  session.expiresAt = Date.now() + sessionTtlMs;
-  return { token, ...session };
-}
-
-function requireAuth(request, response, next) {
-  const session = readSession(request);
-  if (!session) {
-    jsonError(response, 401, 'Sign in required.');
-    return;
-  }
-  request.session = session;
+function withLocalSession(request, _response, next) {
+  request.session = localSession;
   next();
 }
 
@@ -193,53 +88,8 @@ function buildBattleRecord(body, session) {
   };
 }
 
-app.post('/api/login', async (request, response) => {
-  const { username, password, displayName, consent } = request.body ?? {};
-  if (typeof username !== 'string' || typeof password !== 'string') {
-    jsonError(response, 400, 'Username and password are required.');
-    return;
-  }
-  if (typeof displayName !== 'string' || !displayName.trim()) {
-    jsonError(response, 400, 'Display name is required.');
-    return;
-  }
-  if (consent !== true) {
-    jsonError(response, 400, 'Consent is required.');
-    return;
-  }
-  const user = users.find((item) => item.username === username);
-  if (!user || !(await validatePassword(password, user))) {
-    jsonError(response, 401, 'Invalid username or password.');
-    return;
-  }
-  const token = crypto.randomBytes(32).toString('base64url');
-  sessions.set(token, {
-    username: user.username,
-    isAdmin: user.isAdmin,
-    displayName: displayName.trim(),
-    consentedAt: new Date().toISOString(),
-    expiresAt: Date.now() + sessionTtlMs,
-  });
-  setSessionCookie(response, token);
-  response.json({
-    username: user.username,
-    isAdmin: user.isAdmin,
-    displayName: displayName.trim(),
-  });
-});
-
-app.post('/api/logout', requireAuth, (request, response) => {
-  sessions.delete(request.session.token);
-  clearSessionCookie(response);
-  response.json({ ok: true });
-});
-
 app.get('/api/me', (request, response) => {
-  const session = readSession(request);
-  if (!session) {
-    jsonError(response, 401, 'Sign in required.');
-    return;
-  }
+  const session = localSession;
   response.json({
     username: session.username,
     isAdmin: session.isAdmin,
@@ -247,7 +97,23 @@ app.get('/api/me', (request, response) => {
   });
 });
 
-app.get('/api/setup-terrain', requireAuth, async (request, response) => {
+app.get('/api/turn-file', withLocalSession, async (request, response) => {
+  const code = firstQuery(request.query.code).toUpperCase();
+  const simText = firstQuery(request.query.sim);
+  const match = code.match(/^(\d+)([A-Z])(\d{4})$/);
+  if (!match || (simText && !/^\d+$/.test(simText))) {
+    jsonError(response, 400, 'A turn code such as 136F0209 is required.');
+    return;
+  }
+  const found = await findTurnFile(code, match[1], match[2], match[3], simText);
+  if (!found) {
+    jsonError(response, 404, 'That turn file was not found.');
+    return;
+  }
+  response.json(found);
+});
+
+app.get('/api/setup-terrain', withLocalSession, async (request, response) => {
   const game = firstQuery(request.query.game);
   const letter = firstQuery(request.query.letter).toUpperCase();
   const sim = firstQuery(request.query.sim);
@@ -263,7 +129,7 @@ app.get('/api/setup-terrain', requireAuth, async (request, response) => {
   response.json(setup);
 });
 
-app.post('/api/battles', requireAuth, async (request, response) => {
+app.post('/api/battles', withLocalSession, async (request, response) => {
   const { fileName, turnText } = request.body ?? {};
   if (typeof fileName !== 'string' || !fileName.trim()) {
     jsonError(response, 400, 'fileName is required.');
@@ -296,7 +162,7 @@ app.post('/api/battles', requireAuth, async (request, response) => {
   response.json({ id: record.id });
 });
 
-app.post('/api/battles/:id/sheet', requireAuth, async (request, response) => {
+app.post('/api/battles/:id/sheet', withLocalSession, async (request, response) => {
   const { id } = request.params;
   const { fileName, sheetBase64 } = request.body ?? {};
   if (typeof fileName !== 'string' || !fileName.trim()) {
@@ -329,7 +195,7 @@ app.post('/api/battles/:id/sheet', requireAuth, async (request, response) => {
   response.json({ ok: true });
 });
 
-app.get('/api/admin/battles', requireAuth, requireAdmin, async (_request, response) => {
+app.get('/api/admin/battles', withLocalSession, requireAdmin, async (_request, response) => {
   const ids = await listBattleIds();
   const battles = [];
   for (const id of ids) {
@@ -344,7 +210,7 @@ app.get('/api/admin/battles', requireAuth, requireAdmin, async (_request, respon
   response.json({ battles });
 });
 
-app.get('/api/admin/battles/:id/turn', requireAuth, requireAdmin, async (request, response) => {
+app.get('/api/admin/battles/:id/turn', withLocalSession, requireAdmin, async (request, response) => {
   const { id } = request.params;
   try {
     const meta = await readBattleMeta(id);
@@ -357,7 +223,7 @@ app.get('/api/admin/battles/:id/turn', requireAuth, requireAdmin, async (request
   }
 });
 
-app.get('/api/admin/battles/:id/sheet', requireAuth, requireAdmin, async (request, response) => {
+app.get('/api/admin/battles/:id/sheet', withLocalSession, requireAdmin, async (request, response) => {
   const { id } = request.params;
   try {
     const meta = await readBattleMeta(id);
@@ -399,6 +265,76 @@ function safeName(name) {
 function firstQuery(value) {
   const picked = Array.isArray(value) ? value[0] : value;
   return String(picked ?? '').trim();
+}
+
+async function findTurnFile(code, gameDigits, letter, mmyy, sim) {
+  const named = await findNamedTurnFile(code);
+  if (named && hasBattleResults(named.turnText)) {
+    return named;
+  }
+  return findStoredResultsTurn(gameDigits, letter, mmyy, sim);
+}
+
+async function findNamedTurnFile(code) {
+  const dirs = [path.join(repoRoot, 'Austerlitz-Sim-Battle-Turns', 'battle-turns'), repoRoot];
+  for (const dir of dirs) {
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        continue;
+      }
+      throw error;
+    }
+    const files = entries.filter((entry) => entry.isFile() && isTurnCodeFile(entry.name, code));
+    const txt = files.find((entry) => entry.name.toLowerCase().endsWith('.txt'));
+    const pdf = files.find((entry) => entry.name.toLowerCase().endsWith('.pdf'));
+    if (txt) {
+      const turnText = await fs.readFile(path.join(dir, txt.name), 'utf8');
+      if (hasBattleResults(turnText)) {
+        return { fileName: txt.name, turnText };
+      }
+    }
+    if (pdf) {
+      const bytes = await fs.readFile(path.join(dir, pdf.name));
+      return { fileName: pdf.name, pdfBase64: bytes.toString('base64') };
+    }
+  }
+  return null;
+}
+
+function isTurnCodeFile(name, code) {
+  const parsed = path.parse(name);
+  const ext = parsed.ext.toLowerCase();
+  return parsed.name.toUpperCase() === code && (ext === '.txt' || ext === '.pdf');
+}
+
+async function findStoredResultsTurn(gameDigits, letter, mmyy, sim) {
+  const ids = await listBattleIds();
+  const wanted = sim ? `AU-${gameDigits}_${letter}_${mmyy}_Sim${sim}` : null;
+  const folder = new RegExp(`^AU-${gameDigits}_${letter}_${mmyy}_Sim\\d+$`);
+  for (const id of ids) {
+    if (wanted ? id !== wanted : !folder.test(id)) {
+      continue;
+    }
+    const fileName = `${id}_Battle.txt`;
+    try {
+      const turnText = await fs.readFile(battleFile(id, fileName), 'utf8');
+      if (hasBattleResults(turnText)) {
+        return { fileName, turnText };
+      }
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+  return null;
+}
+
+function hasBattleResults(text) {
+  return /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text);
 }
 
 async function findSetupTurn(game, letter, sim) {
@@ -484,7 +420,9 @@ async function readStoredTurn(id, meta) {
 
 const port = Number(process.env.PORT ?? 8080);
 await fs.mkdir(dataRoot, { recursive: true });
-app.listen(port, () => {
+const host = process.env.HOST ?? '127.0.0.1';
+app.listen(port, host, () => {
   console.log(`AuSim beta server listening on ${port}`);
+  console.log(`Bound host: ${host}`);
   console.log(`Serving app dist from ${appDist}`);
 });

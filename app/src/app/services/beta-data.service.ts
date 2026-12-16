@@ -1,4 +1,5 @@
-import { Injectable } from '@angular/core';
+import { isDevMode, Injectable } from '@angular/core';
+import { readTurnFile } from './pdf-turn';
 
 export interface BattleSummary {
   id: string;
@@ -27,6 +28,9 @@ export class BetaDataService {
     army: string | null;
     parseError: string | null;
   }): Promise<{ result: StoreResult; id: string | null }> {
+    if (isDevMode()) {
+      return { result: 'skipped', id: null };
+    }
     const response = await this.request('/api/battles', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -43,6 +47,33 @@ export class BetaDataService {
     }
     const body = (await response.json()) as { id: string };
     return { result: 'stored', id: body.id };
+  }
+
+  async findTurnFile(code: string, sim: number | null): Promise<{ fileName: string; turnText: string } | null> {
+    const served = await this.readServedTurn(code);
+    if (served) {
+      return served;
+    }
+    const params = new URLSearchParams({ code });
+    if (sim !== null) {
+      params.set('sim', String(sim));
+    }
+    const response = await this.request(`/api/turn-file?${params}`, { method: 'GET' });
+    if (!response?.ok) {
+      return null;
+    }
+    try {
+      const body = (await response.json()) as { fileName?: string; turnText?: string; pdfBase64?: string };
+      if (body.turnText) {
+        return { fileName: body.fileName || `${code}.txt`, turnText: body.turnText };
+      }
+      if (!body.pdfBase64) {
+        return null;
+      }
+      return this.readPdfBytes(body.fileName || `${code}.pdf`, body.pdfBase64);
+    } catch {
+      return null;
+    }
   }
 
   async findSetupTurn(gameNo: string, letter: string, sim: number): Promise<string | null> {
@@ -99,6 +130,48 @@ export class BetaDataService {
 
   sheetDownloadUrl(id: string): string {
     return `/api/admin/battles/${encodeURIComponent(id)}/sheet`;
+  }
+
+  private async readServedTurn(code: string): Promise<{ fileName: string; turnText: string } | null> {
+    const names = [`${code}.txt`, `${code}.TXT`, `${code}.pdf`, `${code}.PDF`];
+    for (const root of ['/battle-turns/', '/turn-files/']) {
+      for (const name of names) {
+        const loaded = await this.readServedFile(`${root}${name}`, name);
+        if (loaded && /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(loaded.turnText)) {
+          return loaded;
+        }
+      }
+    }
+    return null;
+  }
+
+  private async readServedFile(url: string, fileName: string): Promise<{ fileName: string; turnText: string } | null> {
+    const response = await this.request(url, { method: 'GET' });
+    if (!response?.ok) {
+      return null;
+    }
+    if (fileName.toLowerCase().endsWith('.pdf')) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      return this.readPdfBytes(fileName, bytes);
+    }
+    try {
+      return { fileName, turnText: await response.text() };
+    } catch {
+      return null;
+    }
+  }
+
+  private async readPdfBytes(fileName: string, bytes: Uint8Array | string): Promise<{ fileName: string; turnText: string } | null> {
+    try {
+      const source = typeof bytes === 'string' ? Uint8Array.from(atob(bytes), (char) => char.charCodeAt(0)) : bytes;
+      const copy = new ArrayBuffer(source.byteLength);
+      new Uint8Array(copy).set(source);
+      const file = new File([copy], fileName, { type: 'application/pdf' });
+      const uploaded = await readTurnFile(file);
+      return { fileName: uploaded.fileName, turnText: uploaded.text };
+    } catch {
+      return null;
+    }
   }
 
   private async request(path: string, init: RequestInit): Promise<Response | null> {

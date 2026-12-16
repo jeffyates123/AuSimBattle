@@ -14,3 +14,24 @@ for (const name of readdirSync(repoRoot)) {
   }
   copyFileSync(join(repoRoot, name), join(destination, name));
 }
+
+const turnName = /^\d+[A-Za-z]\d{4}\.(txt|pdf)$/i;
+
+function copyTurnFiles(source, target) {
+  mkdirSync(target, { recursive: true });
+  let names;
+  try {
+    names = readdirSync(source);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!turnName.test(name)) {
+      continue;
+    }
+    copyFileSync(join(source, name), join(target, name));
+  }
+}
+
+copyTurnFiles(join(repoRoot, 'Austerlitz-Sim-Battle-Turns', 'battle-turns'), join(appDir, 'public', 'battle-turns'));
+copyTurnFiles(repoRoot, join(appDir, 'public', 'turn-files'));

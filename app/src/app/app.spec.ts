@@ -2,7 +2,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { TestBed } from '@angular/core/testing';
 import { App } from './app';
+import { ReplayComponent } from './replay';
 import { FederationOrder } from './models/battle';
+import { BetaDataService } from './services/beta-data.service';
+import { ReplayHandoffService } from './services/replay-handoff.service';
 
 describe('App', () => {
   beforeEach(async () => {
@@ -1235,5 +1238,95 @@ describe('App', () => {
     const stacked = app.cellChips(20, 20);
     expect(stacked.some((chip) => chip.kind === 'own')).toBe(true);
     expect(stacked.some((chip) => chip.kind === 'enemy')).toBe(true);
+  });
+
+  it('pairs the next month results with the battle field terrain', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      queueFieldAndResultsLoad(input: HTMLInputElement): void;
+      onTurnFileSelected(event: Event): Promise<void>;
+      resultsPrompt: string | null;
+    };
+    const beta = TestBed.inject(BetaDataService);
+    const results = readFileSync(resolve(process.cwd(), '../Austerlitz-Sim-Battle-Turns/battle-turns/124D0213.txt'), 'utf8');
+    const findTurn = vi.spyOn(beta, 'findTurnFile').mockResolvedValue({ fileName: '124D0213.txt', turnText: results });
+    const input = fixture.nativeElement.querySelector('#turnFile') as HTMLInputElement;
+    app.queueFieldAndResultsLoad(input);
+    const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([setup], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+
+    expect(findTurn).toHaveBeenCalledWith('124D0213', 196);
+    const handoff = TestBed.inject(ReplayHandoffService);
+    expect(handoff.launch?.mainTerrain).toBe('B');
+    expect(handoff.launch?.mapCells?.length).toBe(1800);
+    expect(handoff.resultsText).toContain('Initial Deployment');
+
+    const replayFixture = TestBed.createComponent(ReplayComponent);
+    await replayFixture.whenStable();
+    const replay = replayFixture.componentInstance as unknown as {
+      battle: { battleNo: number } | null;
+      rows: Array<Array<{ feature: string; height: number; token: string }>>;
+      cellLabel(cell: { feature: string; height: number; token: string }): string;
+    };
+    expect(replay.battle?.battleNo).toBe(196);
+    const cells = replay.rows.flat();
+    expect(new Set(cells.map((cell) => cell.height)).size).toBeGreaterThan(1);
+    const marked = cells.find((cell) => cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$');
+    if (marked) {
+      expect(replay.cellLabel(marked)).not.toBe(marked.token);
+    }
+  });
+
+  it('asks for the next results file when that turn cannot be found', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      queueFieldAndResultsLoad(input: HTMLInputElement): void;
+      onTurnFileSelected(event: Event): Promise<void>;
+      resultsPrompt: string | null;
+    };
+    const input = fixture.nativeElement.querySelector('#turnFile') as HTMLInputElement;
+    app.queueFieldAndResultsLoad(input);
+    const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([setup], '136F1209.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    expect(app.resultsPrompt).toBe('Results turn 136F0110.txt or 136F0110.pdf was not found. Choose that file.');
+  });
+
+  it('hides federation chips so the battlefield terrain shows', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      cellChips(x: number, y: number): unknown[];
+      fedsHidden: boolean;
+      selectedArmy: { units: Array<{ id: number }> } | null;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    const unit = app.selectedArmy!.units[0]!;
+    const click = new MouseEvent('click');
+    app.onPaletteUnitClick(click, unit.id);
+    app.onCellClick(click, 11, 1);
+    fixture.detectChanges();
+
+    const hide = [...fixture.nativeElement.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Hide') as HTMLButtonElement;
+    expect(hide).toBeTruthy();
+    expect(app.cellChips(11, 1).length).toBeGreaterThan(0);
+    hide.click();
+    fixture.detectChanges();
+    expect(app.fedsHidden).toBe(true);
+    expect(app.cellChips(11, 1)).toEqual([]);
+    const show = [...fixture.nativeElement.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Show') as HTMLButtonElement;
+    expect(show).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.glyph')?.textContent?.trim().length).toBeGreaterThan(0);
+    show.click();
+    fixture.detectChanges();
+    expect(app.fedsHidden).toBe(false);
+    expect(app.cellChips(11, 1).length).toBeGreaterThan(0);
   });
 });

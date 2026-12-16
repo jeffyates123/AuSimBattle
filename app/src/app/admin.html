@@ -4,7 +4,9 @@
     <div class="actions">
       <button type="button" (click)="openPlanner()">Open planner</button>
       <button type="button" (click)="refresh()">Refresh</button>
-      <button type="button" (click)="logout()">Sign out</button>
+      @if (canSignOut()) {
+        <button type="button" (click)="logout()">Sign out</button>
+      }
     </div>
   </header>
 

@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { ArmySide } from '../models/turn';
-import { ReplayBattle, ReplayFrame, ReplayMorale, ReplayUnit } from '../models/replay';
+import { ReplayBattle, ReplayContact, ReplayFrame, ReplayMorale } from '../models/replay';
 
 const mapWidth = 45;
 const mapHeight = 40;
@@ -9,6 +9,11 @@ interface FrameHeader {
   battleNo: number;
   round: number | null;
   morale: [ReplayMorale, ReplayMorale] | null;
+}
+
+interface ListedContact {
+  sign: string;
+  id: number;
 }
 
 interface ListedUnit {
@@ -21,6 +26,7 @@ interface ListedUnit {
   men: number;
   effectiveness: number | null;
   armyName: string;
+  rawContacts: ListedContact[];
 }
 
 @Injectable({ providedIn: 'root' })
@@ -154,6 +160,7 @@ export class ReplayParserService {
       const cell = grid[unit.y - 1]?.[unit.x - 1];
       return cell?.id === unit.id;
     });
+    const contacts = new Map<ListedUnit, ReplayContact[]>(placed.map((unit) => [unit, this.resolveContacts(unit, placed)]));
     const terrain: Array<{ x: number; y: number; token: string }> = [];
     grid.forEach((row, y) => {
       row.forEach((cell, x) => {
@@ -178,6 +185,7 @@ export class ReplayParserService {
           formation: unit.formation,
           men: unit.men,
           effectiveness: unit.effectiveness,
+          contacts: contacts.get(unit) ?? [],
         })),
         terrain,
       },
@@ -227,24 +235,81 @@ export class ReplayParserService {
 
   private listingEntries(line: string, armyName: string): ListedUnit[] {
     const pattern =
-      /(?:^|\s)((?:[a-z]\d|\d{1,3}))\s+(\d{1,2})\/\s*(\d{1,2})\s+([A-Za-z]{2})\s+(\d{1,2})(?:\s+([A-Za-z*#]))?\s+(\d{1,5})(?:\s+(\d+\.\d+))?/gi;
+      /(?:^|\s)((?:[a-z]\d|\d{1,3}))\s+(\d{1,2})\/\s*(\d{1,2})\s+([A-Za-z]{2})\s+(\d{1,2})(?:\s+([A-Za-z*#]))?\s+(\d{1,5})/gi;
     const units: ListedUnit[] = [];
     for (const match of line.matchAll(pattern)) {
-      const formation = match[6] ?? null;
-      const effectiveness = match[8] === undefined ? null : Number(match[8]);
+      const tail = this.readTail(line.slice((match.index ?? 0) + match[0].length));
       units.push({
         id: this.federationId(match[1]) ?? Number(match[1]),
         x: Number(match[2]),
         y: Number(match[3]),
         troopCode: match[4],
         order: Number(match[5]),
-        formation,
+        formation: match[6] ?? null,
         men: Number(match[7]),
-        effectiveness: Number.isFinite(effectiveness) ? effectiveness : null,
+        effectiveness: tail.effectiveness,
         armyName,
+        rawContacts: tail.rawContacts,
       });
     }
     return units;
+  }
+
+  private readTail(rest: string): { effectiveness: number | null; rawContacts: ListedContact[] } {
+    const effectivenessMatch = rest.match(/^\s+(\d+\.\d+)/);
+    if (effectivenessMatch) {
+      const effectiveness = Number(effectivenessMatch[1]);
+      return { effectiveness: Number.isFinite(effectiveness) ? effectiveness : null, rawContacts: [] };
+    }
+    const rawContacts: ListedContact[] = [];
+    const block = rest.slice(0, 6);
+    for (let index = 0; index < 2; index += 1) {
+      const field = block.slice(index * 3, index * 3 + 3);
+      if (field.length < 3) {
+        continue;
+      }
+      const body = field.slice(1).trim();
+      if (body === '' || body === '.') {
+        continue;
+      }
+      const id = this.federationId(body);
+      if (id === null) {
+        continue;
+      }
+      rawContacts.push({ sign: field[0], id });
+    }
+    return { effectiveness: null, rawContacts };
+  }
+
+  private resolveContacts(unit: ListedUnit, placed: ListedUnit[]): ReplayContact[] {
+    const contacts: ReplayContact[] = [];
+    const seen = new Set<string>();
+    for (const raw of unit.rawContacts) {
+      const enemy = placed.find((other) => other.armyName !== unit.armyName && other.id === raw.id);
+      if (!enemy) {
+        continue;
+      }
+      const kind = this.contactKind(raw.sign, unit, enemy);
+      if (!kind || seen.has(`${kind}:${enemy.id}`)) {
+        continue;
+      }
+      seen.add(`${kind}:${enemy.id}`);
+      contacts.push({ kind, id: enemy.id });
+    }
+    return contacts;
+  }
+
+  private contactKind(sign: string, unit: ListedUnit, enemy: ListedUnit): ReplayContact['kind'] | null {
+    if (sign === '-') {
+      return 'fire';
+    }
+    if (sign === '=' || sign === '>') {
+      return 'melee';
+    }
+    if (sign === ' ' && Math.max(Math.abs(unit.x - enemy.x), Math.abs(unit.y - enemy.y)) === 1) {
+      return 'melee';
+    }
+    return null;
   }
 
   private finishBattle(battle: ReplayBattle): void {

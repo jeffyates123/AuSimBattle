@@ -104,6 +104,8 @@ describe('ReplayParserService', () => {
     expect(first?.effectiveness).toBeGreaterThan(0);
     expect(later?.effectiveness).toBe(first?.effectiveness);
     expect(battle?.frames[0]?.units.some((unit) => unit.id === 100)).toBe(true);
+    expect(battle?.frames.some((frame) => frame.units.some((unit) => unit.contacts.some((contact) => contact.kind === 'fire')))).toBe(true);
+    expect(battle?.frames.some((frame) => frame.units.some((unit) => unit.contacts.some((contact) => contact.kind === 'melee')))).toBe(true);
   });
 
   it('loads both armies when deployment A is marked __ and deployment B is marked ..', () => {
@@ -135,6 +137,49 @@ describe('ReplayParserService', () => {
     expect(marks.has('WW')).toBe(true);
     expect(marks.has('bb')).toBe(true);
     expect(marks.has('##')).toBe(true);
+  });
+
+  it('reads fire and adjacent hand-to-hand targets', () => {
+    const round = battlefield({
+      '11,14': '__1',
+      '12,14': '__2',
+      '12,15': '3..',
+      '20,20': '4..',
+      '30,20': '5..',
+      '40,40': '__6',
+    });
+    const text = [
+      'Simulated battle No. 1    Initial Deployment',
+      battlefield({ '11,10': '1__' }),
+      'Federations of Denmark',
+      ' 1 11/10 Rm 13 * 3000  8.0',
+      'Simulated battle No. 1    Round: 1    Morale level:  D: 1%  G: 1%',
+      round,
+      'Federations of Denmark',
+      ' 1 11/14 Rm 13 p 3000- 5- 4',
+      ' 2 12/14 Rm 13 p 3000- 3= 3',
+      ' 6 40/40 Rm 13 f 3000  5  .',
+      'Federations of Great Britain',
+      ' 3 12/15 Ha 33   3000  2  2',
+      ' 4 20/20 Ha 33   3000> 1  .',
+      ' 5 30/20 Ha 33   3000  .  .',
+    ].join('\n');
+    const battle = parser.parse(text)[0];
+    const roundUnits = battle?.frames.find((frame) => frame.round === 1)?.units ?? [];
+    const unit = (side: 'A' | 'B', id: number) => roundUnits.find((item) => item.side === side && item.id === id);
+    expect(unit('A', 1)?.contacts).toEqual([
+      { kind: 'fire', id: 5 },
+      { kind: 'fire', id: 4 },
+    ]);
+    expect(unit('A', 1)?.effectiveness).toBe(8);
+    expect(unit('A', 2)?.contacts).toEqual([
+      { kind: 'fire', id: 3 },
+      { kind: 'melee', id: 3 },
+    ]);
+    expect(unit('B', 3)?.contacts).toEqual([{ kind: 'melee', id: 2 }]);
+    expect(unit('B', 4)?.contacts).toEqual([{ kind: 'melee', id: 1 }]);
+    expect(unit('B', 5)?.contacts).toEqual([]);
+    expect(unit('A', 6)?.contacts).toEqual([]);
   });
 
   it('keeps a second simulated battle as its own choice', () => {

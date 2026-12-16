@@ -144,6 +144,7 @@
         <p>This file has both a new Sim Battle field and Sim Battle results which do you want to load?</p>
         <button type="button" class="sim-choice" (click)="chooseBattleField()">Sim Battle field</button>
         <button type="button" class="sim-choice" (click)="chooseBattleResults()">Sim Battle results</button>
+        <button type="button" class="sim-choice" (click)="chooseFieldAndResults()">Load Battle Field and Results</button>
         <button type="button" (click)="cancelFileKindChoice()">Cancel</button>
       </div>
     </div>
@@ -159,13 +160,24 @@
       </div>
     </div>
   }
+  @if (resultsPrompt) {
+    <div class="warning-backdrop">
+      <div class="warning-dialog" role="dialog" aria-label="Load results turn">
+        <p>{{ resultsPrompt }}</p>
+        <button type="button" (click)="resultsFile.click()">Choose results turn</button>
+        <button type="button" (click)="cancelResultsPrompt()">Cancel</button>
+      </div>
+    </div>
+  }
   <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
+  <input #resultsFile id="resultsFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onPairedResultsSelected($event)" hidden />
   <input #simFile id="simFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="onSimFileSelected($event)" hidden />
 
   @if (!(parsedTurn && header)) {
     <div class="load-row">
       <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
-      <button type="button" title="Choose a file with a sim setup or a sim result." (click)="turnFile.click()">Load New Turn</button>
+      <button type="button" title="Choose a file with a sim setup or a sim result." (click)="queueTurnLoad(turnFile)">Load New Turn</button>
+      <button type="button" title="Choose the battle field setup turn. The next month's turn supplies the results." (click)="queueFieldAndResultsLoad(turnFile)">Load Battle Field and Results</button>
       @if (loading) {
         <span class="muted">Parsing...</span>
       }
@@ -220,7 +232,8 @@
           </div>
           <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
           <div class="bar-actions">
-            <button type="button" title="Choose a file with a sim setup or a sim result." (click)="turnFile.click()">Load New Turn</button>
+            <button type="button" title="Choose a file with a sim setup or a sim result." (click)="queueTurnLoad(turnFile)">Load New Turn</button>
+            <button type="button" title="Choose the battle field setup turn. The next month's turn supplies the results." (click)="queueFieldAndResultsLoad(turnFile)">Load Battle Field and Results</button>
             @if (selectedArmy && parsedTurn?.armies.length) {
               <button type="button" class="paired-action" [disabled]="!canExport() || exporting" (click)="downloadSimSheet()">
                 {{ exporting ? 'Saving...' : 'Save SIM' }}
@@ -360,9 +373,10 @@
               <button
                 type="button"
                 [class.active]="fedsHidden"
-                title="Hide all federations to see the battlefield"
+                [attr.aria-pressed]="fedsHidden"
+                [title]="fedsHidden ? 'Show federations on the battle field' : 'Hide federations to see the terrain'"
                 (click)="toggleFedsHidden()"
-              >Hide</button>
+              >{{ fedsHidden ? 'Show' : 'Hide' }}</button>
               <button
                 type="button"
                 [class.active]="isMapZoomed()"
@@ -502,7 +516,9 @@
       @if (isAdminUser()) {
         <button type="button" class="paired-action" (click)="goToAdmin()">Admin</button>
       }
-      <button type="button" class="paired-action" (click)="signOut()">Sign out</button>
+      @if (canSignOut()) {
+        <button type="button" class="paired-action" (click)="signOut()">Sign out</button>
+      }
     </div>
   </div>
 </main>

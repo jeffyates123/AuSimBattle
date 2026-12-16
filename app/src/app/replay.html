@@ -1,5 +1,15 @@
 <main class="app-shell" [style.--cols]="45">
+  @if (resultsPrompt) {
+    <div class="warning-backdrop">
+      <div class="warning-dialog" role="dialog" aria-label="Load results turn">
+        <p>{{ resultsPrompt }}</p>
+        <button type="button" (click)="resultsFile.click()">Choose results turn</button>
+        <button type="button" (click)="cancelResultsPrompt()">Cancel</button>
+      </div>
+    </div>
+  }
   <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
+  <input #resultsFile id="resultsFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onPairedResultsSelected($event)" hidden />
 
   @if (fileKindChoice) {
     <div class="warning-backdrop">
@@ -7,6 +17,7 @@
         <p>This file has both a new Sim Battle field and Sim Battle results which do you want to load?</p>
         <button type="button" class="sim-choice" (click)="chooseBattleField()">Sim Battle field</button>
         <button type="button" class="sim-choice" (click)="chooseBattleResults()">Sim Battle results</button>
+        <button type="button" class="sim-choice" (click)="chooseFieldAndResults()">Load Battle Field and Results</button>
         <button type="button" (click)="cancelFileKindChoice()">Cancel</button>
       </div>
     </div>
@@ -17,7 +28,8 @@
   }
   @if (!battle) {
     <div class="load-row">
-      <button type="button" title="Choose a file with a sim setup or a sim result." (click)="turnFile.click()">Load New Turn</button>
+      <button type="button" title="Choose a file with a sim setup or a sim result." (click)="queueTurnLoad(turnFile)">Load New Turn</button>
+      <button type="button" title="Choose the battle field setup turn. The next month's turn supplies the results." (click)="queueFieldAndResultsLoad(turnFile)">Load Battle Field and Results</button>
       @if (loading) {
         <span class="muted">Parsing...</span>
       }
@@ -49,14 +61,43 @@
           @if (battle.armyA) {
             — {{ battle.armyA }}{{ battle.armyB ? ' vs ' + battle.armyB : '' }}
           }
+          @if (launch?.mainTerrain) {
+            — Main Terrain: {{ launch.mainTerrain }}
+          }
         </h2>
-        <div class="replay-modes" role="radiogroup" aria-label="Federation chip display">
+        <div class="replay-modes">
+          <button
+            type="button"
+            class="hide-feds"
+            [class.active]="fedsHidden"
+            [attr.aria-pressed]="fedsHidden"
+            [title]="fedsHidden ? 'Show federations on the battle field' : 'Hide federations to see the terrain'"
+            (click)="toggleFedsHidden()"
+          >{{ fedsHidden ? 'Show' : 'Hide' }}</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="combatView === 'all'"
+            [attr.aria-pressed]="combatView === 'all'"
+            title="Toggle combat marks for the federation under the pointer, or for every federation"
+            (click)="toggleCombatView()"
+          >{{ combatView === 'fed' ? 'Fed Combat' : 'All Combat' }}</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="rangeOn"
+            [attr.aria-pressed]="rangeOn"
+            title="Show or hide the furthest firing range. Fed Combat draws the federation under the pointer. All Combat draws every federation."
+            (click)="toggleRange()"
+          >Range</button>
+          <div role="radiogroup" aria-label="Federation chip display">
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedNo'" [class.active]="chipMode === 'fedNo'" (click)="chipMode = 'fedNo'">No</button>
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedType'" [class.active]="chipMode === 'fedType'" (click)="chipMode = 'fedType'">Ty</button>
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'effectiveness'" [class.active]="chipMode === 'effectiveness'" (click)="chipMode = 'effectiveness'">EF</button>
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'order'" [class.active]="chipMode === 'order'" (click)="chipMode = 'order'">Ord</button>
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'formation'" [class.active]="chipMode === 'formation'" (click)="chipMode = 'formation'">Form</button>
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'troopSpec'" [class.active]="chipMode === 'troopSpec'" (click)="chipMode = 'troopSpec'">TS</button>
+          </div>
         </div>
       </div>
       <div class="replay-transport">
@@ -78,11 +119,23 @@
         @if (battle.winner) {
           <span>Winner: {{ battle.winner }}</span>
         }
-        <button type="button" class="load-turn" title="Choose a file with a sim setup or a sim result." (click)="turnFile.click()">Load New Turn</button>
+        <button type="button" class="load-turn" title="Choose a file with a sim setup or a sim result." (click)="queueTurnLoad(turnFile)">Load New Turn</button>
+        <button type="button" title="Choose the battle field setup turn. The next month's turn supplies the results." (click)="queueFieldAndResultsLoad(turnFile)">Load Battle Field and Results</button>
         @if (loading) {
           <span class="muted">Parsing...</span>
         }
       </div>
+      @if (hovered) {
+        <div class="unit-tip" role="tooltip" [style.left.px]="tipLeft" [style.top.px]="tipTop">
+          @for (row of tipRows(); track row.label) {
+            <div class="tip-row"><span>{{ row.label }}</span><b>{{ row.value }}</b></div>
+          }
+          @for (line of tipCombat(); track line.id) {
+            <p class="tip-combat">{{ line.text }}</p>
+          }
+        </div>
+      }
+      <div class="map-frame">
       <div
         class="map-grid"
         [style.grid-template-columns]="'var(--axis-w) repeat(45, var(--cell-w))'"
@@ -103,6 +156,7 @@
               [class.zone-w]="onZoneEdge(cell, 'w')"
               [class.zone-e]="onZoneEdge(cell, 'e')"
               [class.strategic]="onStrategicPoint(cell.x, cell.y)"
+              [class.combat-cell]="cellLinked(cell.x, cell.y)"
             >
               @if (unitsAt(cell.x, cell.y); as occupants) {
                 @if (occupants.length) {
@@ -115,10 +169,19 @@
                         [class.troop-infantry]="family(unit) === 'infantry'"
                         [class.troop-cavalry]="family(unit) === 'cavalry'"
                         [class.troop-artillery]="family(unit) === 'artillery'"
+                        [class.is-hovered]="isHovered(unit)"
+                        [class.fire-out]="firesOn(unit)"
+                        [class.fire-in]="firedOnBy(unit)"
+                        [class.melee-link]="inMelee(unit)"
                         draggable="false"
-                        [title]="'Federation ' + unit.id"
+                        (mouseenter)="hoverUnit(unit, $event)"
+                        (mousemove)="moveHover($event)"
+                        (mouseleave)="clearHover()"
                       >
                         <span class="chip-text" [class.wide]="chipText(unit).length > 3">{{ chipText(unit) }}</span>
+                        @if (linkLabel(unit); as label) {
+                          <span class="combat-tag">{{ label }}</span>
+                        }
                       </div>
                     }
                   </div>
@@ -129,6 +192,18 @@
             </div>
           }
         }
+      </div>
+      <svg class="range-overlay" viewBox="0 0 1507 902" aria-hidden="true">
+        @for (line of rangeLines(); track line.key) {
+          <rect [attr.x]="line.x" [attr.y]="line.y" [attr.width]="line.w" [attr.height]="line.h" fill="none" [attr.stroke]="line.color" stroke-width="2" />
+        }
+        @for (border of rangeBorders(); track border.key) {
+          <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
+        }
+        @if (hoverRange(); as hover) {
+          <rect [attr.x]="hover.x" [attr.y]="hover.y" [attr.width]="hover.w" [attr.height]="hover.h" fill="none" [attr.stroke]="hover.color" stroke-width="5" />
+        }
+      </svg>
       </div>
     </section>
   }

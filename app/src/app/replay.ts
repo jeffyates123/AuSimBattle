@@ -8,7 +8,7 @@ import { RulesService } from './services/rules.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { BetaDataService } from './services/beta-data.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
-import { turnArchiveName, turnNationGame } from './services/turn-archive-name';
+import { expectedResultsCode, missingResultsPrompt, turnArchiveName, turnNationGame } from './services/turn-archive-name';
 
 type ChipMode = 'fedNo' | 'fedType' | 'effectiveness' | 'order' | 'formation' | 'troopSpec';
 type TroopFamily = 'infantry' | 'cavalry' | 'artillery';
@@ -33,11 +33,26 @@ export class ReplayComponent implements OnDestroy {
   protected frameIndex = 0;
   protected playing = false;
   protected chipMode: ChipMode = 'fedNo';
+  protected fedsHidden = false;
+  protected combatView: 'fed' | 'all' = 'fed';
+  protected rangeOn = false;
+  protected hovered: ReplayUnit | null = null;
+  protected tipLeft = 0;
+  protected tipTop = 0;
   protected rows: MapCell[][] = [];
   protected loading = false;
   protected fileKindChoice = false;
+  protected resultsPrompt: string | null = null;
+  private loadIntent: 'turn' | 'field-and-results' = 'turn';
+  private pairedSetupText: string | null = null;
   private readonly unitsByCell = new Map<string, ReplayUnit[]>();
   private readonly families = new Map<string, TroopFamily>();
+  private readonly fireOut = new Set<string>();
+  private readonly fireIn = new Set<string>();
+  private readonly meleeKeys = new Set<string>();
+  private readonly allFiring = new Set<string>();
+  private readonly allFiredOn = new Set<string>();
+  private readonly allMelee = new Set<string>();
   private playTimer: ReturnType<typeof setInterval> | null = null;
   private strategicPoints: Array<{ x: number; y: number }> = [];
   private parsedBattles: ReplayBattle[] = [];
@@ -89,6 +104,11 @@ export class ReplayComponent implements OnDestroy {
       }
       const text = uploaded.text;
       const fileName = uploaded.fileName;
+      if (this.loadIntent === 'field-and-results') {
+        this.loadIntent = 'turn';
+        await this.loadFieldAndResults(text, fileName);
+        return;
+      }
       const setup = /The Battle field/i.test(text);
       const results = /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text);
       if (setup && results) {
@@ -115,6 +135,62 @@ export class ReplayComponent implements OnDestroy {
     }
   }
 
+  protected queueTurnLoad(input: HTMLInputElement): void {
+    this.loadIntent = 'turn';
+    input.click();
+  }
+
+  protected queueFieldAndResultsLoad(input: HTMLInputElement): void {
+    this.loadIntent = 'field-and-results';
+    input.click();
+  }
+
+  protected chooseFieldAndResults(): void {
+    const text = this.pendingTurnText;
+    const fileName = this.pendingTurnName;
+    this.clearFileKindChoice();
+    if (text) {
+      void this.loadFieldAndResults(text, fileName);
+    }
+  }
+
+  protected async onPairedResultsSelected(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    const setupText = this.pairedSetupText;
+    if (!file || !setupText) {
+      return;
+    }
+    this.loading = true;
+    this.message = '';
+    this.changeDetector.markForCheck();
+    try {
+      const uploaded = await readTurnFile(file);
+      if (isPdfTurn(file)) {
+        saveTurnTextFile(uploaded.fileName, uploaded.text);
+      }
+      if (!/Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(uploaded.text)) {
+        this.message = 'That file has no sim battle results.';
+        return;
+      }
+      this.resultsPrompt = null;
+      this.pairedSetupText = null;
+      this.pendingTurnName = uploaded.fileName;
+      this.showResults(uploaded.text, setupText);
+    } catch (error) {
+      this.message = error instanceof Error ? error.message : 'Unable to read that file.';
+    } finally {
+      this.loading = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  protected cancelResultsPrompt(): void {
+    this.resultsPrompt = null;
+    this.pairedSetupText = null;
+  }
+
   protected chooseBattleField(): void {
     const text = this.pendingTurnText;
     const fileName = this.pendingTurnName;
@@ -134,6 +210,35 @@ export class ReplayComponent implements OnDestroy {
 
   protected cancelFileKindChoice(): void {
     this.clearFileKindChoice();
+  }
+
+  private async loadFieldAndResults(text: string, fileName: string): Promise<void> {
+    this.loading = true;
+    this.message = '';
+    this.changeDetector.markForCheck();
+    try {
+      if (!/The Battle field/i.test(text)) {
+        this.message = 'That file has no sim battle field.';
+        return;
+      }
+      const setup = this.readSetupLaunch(text);
+      if (!setup) {
+        this.message = 'That battle field could not be read.';
+        return;
+      }
+      const code = expectedResultsCode(fileName, text);
+      const found = code ? await this.betaData.findTurnFile(code, setup.simNumber) : null;
+      if (found && /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(found.turnText)) {
+        this.pendingTurnName = found.fileName;
+        this.showResults(found.turnText, text);
+        return;
+      }
+      this.pairedSetupText = text;
+      this.resultsPrompt = missingResultsPrompt(code);
+    } finally {
+      this.loading = false;
+      this.changeDetector.markForCheck();
+    }
   }
 
   private clearFileKindChoice(): void {
@@ -175,6 +280,7 @@ export class ReplayComponent implements OnDestroy {
         label: null,
         mapCells: null,
         strategicPoints: [],
+        mainTerrain: null,
       };
     }
     this.loadResultsText(text);
@@ -193,6 +299,7 @@ export class ReplayComponent implements OnDestroy {
         strategicPoints: [...brief.deploymentAreaA.strategicPoints, ...brief.deploymentAreaB.strategicPoints].map((point) => ({
           ...point,
         })),
+        mainTerrain: brief.mainTerrain,
       };
     } catch {
       return null;
@@ -218,6 +325,7 @@ export class ReplayComponent implements OnDestroy {
         label: null,
         mapCells: null,
         strategicPoints: [],
+        mainTerrain: null,
       };
     }
     this.message = '';
@@ -306,8 +414,295 @@ export class ReplayComponent implements OnDestroy {
     return String(unit.id);
   }
 
+  protected toggleCombatView(): void {
+    this.combatView = this.combatView === 'fed' ? 'all' : 'fed';
+  }
+
+  protected toggleRange(): void {
+    this.rangeOn = !this.rangeOn;
+  }
+
+  protected rangeLines(): Array<{ key: string; x: number; y: number; w: number; h: number; color: string }> {
+    if (!this.rangeOn) {
+      return [];
+    }
+    const units = this.combatView === 'all' ? (this.frames[this.frameIndex]?.units ?? []) : this.hovered ? [this.hovered] : [];
+    const cellW = 33;
+    const cellH = 22;
+    const axis = 22;
+    const lines: Array<{ key: string; x: number; y: number; w: number; h: number; color: string }> = [];
+    for (const unit of units) {
+      const range = this.battalionRule(unit)?.range;
+      if (!range) {
+        continue;
+      }
+      const minX = Math.max(1, unit.x - range);
+      const maxX = Math.min(45, unit.x + range);
+      const minY = Math.max(1, unit.y - range);
+      const maxY = Math.min(40, unit.y + range);
+      lines.push({
+        key: `${unit.side}-${unit.id}`,
+        x: axis + (minX - 1) * cellW,
+        y: axis + (minY - 1) * cellH,
+        w: (maxX - minX + 1) * cellW,
+        h: (maxY - minY + 1) * cellH,
+        color: unit.side === 'A' ? '#c62828' : '#1565c0',
+      });
+    }
+    return lines;
+  }
+
+  protected hoverRange(): { key: string; x: number; y: number; w: number; h: number; color: string } | null {
+    const unit = this.hovered;
+    if (!this.rangeOn || this.combatView !== 'all' || !unit) {
+      return null;
+    }
+    const range = this.battalionRule(unit)?.range;
+    if (!range) {
+      return null;
+    }
+    const cellW = 33;
+    const cellH = 22;
+    const axis = 22;
+    const minX = Math.max(1, unit.x - range);
+    const maxX = Math.min(45, unit.x + range);
+    const minY = Math.max(1, unit.y - range);
+    const maxY = Math.min(40, unit.y + range);
+    return {
+      key: `${unit.side}-${unit.id}`,
+      x: axis + (minX - 1) * cellW,
+      y: axis + (minY - 1) * cellH,
+      w: (maxX - minX + 1) * cellW,
+      h: (maxY - minY + 1) * cellH,
+      color: unit.side === 'A' ? '#ef9a9a' : '#90caf9',
+    };
+  }
+
+  protected rangeBorders(): Array<{ key: string; d: string; color: string }> {
+    if (!this.rangeOn) {
+      return [];
+    }
+    const units = this.combatView === 'all' ? (this.frames[this.frameIndex]?.units ?? []) : this.hovered ? [this.hovered] : [];
+    const borders: Array<{ key: string; d: string; color: string }> = [];
+    for (const side of ['A', 'B'] as const) {
+      const outline = this.rangeOutline(units.filter((unit) => unit.side === side));
+      if (outline) {
+        borders.push({ key: side, d: outline, color: side === 'A' ? '#c62828' : '#1565c0' });
+      }
+    }
+    return borders;
+  }
+
+  private rangeOutline(units: ReplayUnit[]): string {
+    const covered = new Set<string>();
+    for (const unit of units) {
+      const range = this.battalionRule(unit)?.range;
+      if (!range) {
+        continue;
+      }
+      const minX = Math.max(1, unit.x - range);
+      const maxX = Math.min(45, unit.x + range);
+      const minY = Math.max(1, unit.y - range);
+      const maxY = Math.min(40, unit.y + range);
+      for (let y = minY; y <= maxY; y += 1) {
+        for (let x = minX; x <= maxX; x += 1) {
+          covered.add(`${x},${y}`);
+        }
+      }
+    }
+    if (!covered.size) {
+      return '';
+    }
+    const outside = new Set<string>();
+    const stack: Array<[number, number]> = [];
+    const visit = (x: number, y: number): void => {
+      if (x < 0 || y < 0 || x > 46 || y > 41) {
+        return;
+      }
+      const key = `${x},${y}`;
+      if (outside.has(key) || covered.has(key)) {
+        return;
+      }
+      outside.add(key);
+      stack.push([x, y]);
+    };
+    for (let x = 0; x <= 46; x += 1) {
+      visit(x, 0);
+      visit(x, 41);
+    }
+    for (let y = 1; y <= 40; y += 1) {
+      visit(0, y);
+      visit(46, y);
+    }
+    while (stack.length) {
+      const [x, y] = stack.pop()!;
+      visit(x - 1, y);
+      visit(x + 1, y);
+      visit(x, y - 1);
+      visit(x, y + 1);
+    }
+    const isOuter = (x: number, y: number): boolean => x < 1 || y < 1 || x > 45 || y > 40 || outside.has(`${x},${y}`);
+    const cellW = 33;
+    const cellH = 22;
+    const axis = 22;
+    const px = (x: number): number => axis + (x - 1) * cellW;
+    const py = (y: number): number => axis + (y - 1) * cellH;
+    const horizontal = new Map<number, Array<[number, number]>>();
+    const vertical = new Map<number, Array<[number, number]>>();
+    const addSpan = (bucket: Map<number, Array<[number, number]>>, fixed: number, start: number, end: number): void => {
+      const spans = bucket.get(fixed) ?? [];
+      spans.push([start, end]);
+      bucket.set(fixed, spans);
+    };
+    for (const key of covered) {
+      const [x, y] = key.split(',').map(Number);
+      if (isOuter(x, y - 1)) {
+        addSpan(horizontal, py(y), px(x), px(x + 1));
+      }
+      if (isOuter(x, y + 1)) {
+        addSpan(horizontal, py(y + 1), px(x), px(x + 1));
+      }
+      if (isOuter(x - 1, y)) {
+        addSpan(vertical, px(x), py(y), py(y + 1));
+      }
+      if (isOuter(x + 1, y)) {
+        addSpan(vertical, px(x + 1), py(y), py(y + 1));
+      }
+    }
+    const merge = (spans: Array<[number, number]>): Array<[number, number]> => {
+      spans.sort((left, right) => left[0] - right[0]);
+      const merged: Array<[number, number]> = [];
+      for (const [start, end] of spans) {
+        const last = merged.at(-1);
+        if (last && last[1] === start) {
+          last[1] = end;
+        } else {
+          merged.push([start, end]);
+        }
+      }
+      return merged;
+    };
+    const parts: string[] = [];
+    for (const [y, spans] of horizontal) {
+      for (const [x1, x2] of merge(spans)) {
+        parts.push(`M ${x1} ${y} L ${x2} ${y}`);
+      }
+    }
+    for (const [x, spans] of vertical) {
+      for (const [y1, y2] of merge(spans)) {
+        parts.push(`M ${x} ${y1} L ${x} ${y2}`);
+      }
+    }
+    return parts.join(' ');
+  }
+
+  protected toggleFedsHidden(): void {
+    this.fedsHidden = !this.fedsHidden;
+    if (this.fedsHidden) {
+      this.clearHover();
+    }
+  }
+
   protected unitsAt(x: number, y: number): ReplayUnit[] {
+    if (this.fedsHidden) {
+      return [];
+    }
     return this.unitsByCell.get(`${x},${y}`) ?? [];
+  }
+
+  protected hoverUnit(unit: ReplayUnit, event: MouseEvent): void {
+    this.hovered = unit;
+    this.placeTip(event);
+    this.rebuildLinks(unit);
+    this.changeDetector.markForCheck();
+  }
+
+  protected moveHover(event: MouseEvent): void {
+    if (!this.hovered) {
+      return;
+    }
+    this.placeTip(event);
+    this.changeDetector.markForCheck();
+  }
+
+  protected clearHover(): void {
+    this.hovered = null;
+    this.fireOut.clear();
+    this.fireIn.clear();
+    this.meleeKeys.clear();
+    this.changeDetector.markForCheck();
+  }
+
+  protected isHovered(unit: ReplayUnit): boolean {
+    return this.hovered?.side === unit.side && this.hovered.id === unit.id;
+  }
+
+  protected firesOn(unit: ReplayUnit): boolean {
+    return this.combatKeys().firing.has(this.unitKey(unit));
+  }
+
+  protected firedOnBy(unit: ReplayUnit): boolean {
+    return this.combatKeys().firedOn.has(this.unitKey(unit));
+  }
+
+  protected inMelee(unit: ReplayUnit): boolean {
+    return this.combatKeys().melee.has(this.unitKey(unit));
+  }
+
+  protected linkLabel(unit: ReplayUnit): string {
+    const parts: string[] = [];
+    if (this.inMelee(unit)) {
+      parts.push('H2H');
+    }
+    if (this.firesOn(unit)) {
+      parts.push(this.combatView === 'fed' ? 'Fired on' : 'Firing');
+    }
+    if (this.firedOnBy(unit)) {
+      parts.push(this.combatView === 'fed' ? 'Firing' : 'Fired on');
+    }
+    return parts.join(' · ');
+  }
+
+  protected cellLinked(x: number, y: number): boolean {
+    return this.unitsAt(x, y).some((unit) => this.isHovered(unit) || this.linkLabel(unit) !== '');
+  }
+
+  protected tipRows(): Array<{ label: string; value: string }> {
+    const unit = this.hovered;
+    if (!unit) {
+      return [];
+    }
+    const rule = this.battalionRule(unit);
+    const typeName = rule?.typeName ?? '';
+    const specs = rule?.troopSpecs.join(' ') ?? '';
+    return [
+      { label: 'Fed', value: String(unit.id) },
+      { label: 'Type', value: typeName ? `${unit.troopCode} ${typeName}` : unit.troopCode },
+      { label: 'Range', value: rule?.range == null ? '—' : String(rule.range) },
+      { label: 'EF', value: unit.effectiveness === null ? '—' : unit.effectiveness.toFixed(1) },
+      { label: 'Order', value: String(unit.order) },
+      { label: 'Formation', value: this.formationLabel(unit) || '—' },
+      { label: 'TS', value: specs || '—' },
+      { label: 'Men', value: String(unit.men) },
+      { label: 'Army', value: unit.armyName },
+    ];
+  }
+
+  protected tipCombat(): Array<{ id: string; text: string }> {
+    const lines: Array<{ id: string; text: string }> = [];
+    const firing = this.fedList(this.fireOut);
+    const fired = this.fedList(this.fireIn);
+    const melee = this.fedList(this.meleeKeys);
+    if (firing) {
+      lines.push({ id: 'firing', text: `Firing on ${firing}` });
+    }
+    if (fired) {
+      lines.push({ id: 'fired', text: `Fired upon by ${fired}` });
+    }
+    if (melee) {
+      lines.push({ id: 'melee', text: `H2H with ${melee}` });
+    }
+    return lines;
   }
 
   protected family(unit: ReplayUnit): TroopFamily {
@@ -356,10 +751,10 @@ export class ReplayComponent implements OnDestroy {
   }
 
   protected cellLabel(cell: MapCell): string {
-    if (cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$') {
-      return cell.token;
-    }
     if (!this.knownHeights) {
+      if (cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$') {
+        return cell.token;
+      }
       return '';
     }
     const feature = cell.feature === 'open' ? '' : cell.token[0];
@@ -437,10 +832,17 @@ export class ReplayComponent implements OnDestroy {
       if (!token) {
         return cell;
       }
-      return { ...cell, token, feature: this.terrainFeature(token) };
+      const feature = this.terrainFeature(token);
+      if (!this.knownHeights) {
+        return { ...cell, token, feature };
+      }
+      const digit = cell.token.slice(1, 2) || String(cell.height);
+      return { ...cell, feature, token: `${token[0]}${digit}` };
     });
     this.rows = this.buildRows(cells);
     this.rebuildUnits();
+    this.rebuildAllCombat();
+    this.refreshHover();
   }
 
   private terrainFeature(token: string): MapCell['feature'] {
@@ -538,6 +940,110 @@ export class ReplayComponent implements OnDestroy {
 
   private isSpecial(x: number, y: number): boolean {
     return this.rows[y - 1]?.[x - 1]?.token.startsWith('$') ?? false;
+  }
+
+  private placeTip(event: MouseEvent): void {
+    const width = 200;
+    const height = 280;
+    const offset = 14;
+    let left = event.clientX + offset;
+    let top = event.clientY + offset;
+    if (left + width > window.innerWidth) {
+      left = event.clientX - width - offset;
+    }
+    if (top + height > window.innerHeight) {
+      top = event.clientY - height - offset;
+    }
+    this.tipLeft = Math.max(8, left);
+    this.tipTop = Math.max(8, top);
+  }
+
+  private unitKey(unit: ReplayUnit): string {
+    return `${unit.side}:${unit.id}`;
+  }
+
+  private fedList(keys: Set<string>): string {
+    return [...keys]
+      .map((key) => Number(key.split(':')[1]))
+      .sort((left, right) => left - right)
+      .join(', ');
+  }
+
+  private combatKeys(): { firing: Set<string>; firedOn: Set<string>; melee: Set<string> } {
+    if (this.combatView === 'all') {
+      return { firing: this.allFiring, firedOn: this.allFiredOn, melee: this.allMelee };
+    }
+    return { firing: this.fireOut, firedOn: this.fireIn, melee: this.meleeKeys };
+  }
+
+  private rebuildAllCombat(): void {
+    this.allFiring.clear();
+    this.allFiredOn.clear();
+    this.allMelee.clear();
+    const units = this.frames[this.frameIndex]?.units ?? [];
+    const present = new Set(units.map((unit) => this.unitKey(unit)));
+    for (const unit of units) {
+      const otherSide = unit.side === 'A' ? 'B' : 'A';
+      for (const contact of unit.contacts) {
+        const otherKey = `${otherSide}:${contact.id}`;
+        if (!present.has(otherKey) || otherKey === this.unitKey(unit)) {
+          continue;
+        }
+        if (contact.kind === 'melee') {
+          this.allMelee.add(this.unitKey(unit));
+          this.allMelee.add(otherKey);
+        } else {
+          this.allFiring.add(this.unitKey(unit));
+          this.allFiredOn.add(otherKey);
+        }
+      }
+    }
+  }
+
+  private rebuildLinks(unit: ReplayUnit): void {
+    this.fireOut.clear();
+    this.fireIn.clear();
+    this.meleeKeys.clear();
+    const units = this.frames[this.frameIndex]?.units ?? [];
+    const otherSide = unit.side === 'A' ? 'B' : 'A';
+    const present = new Set(units.map((item) => this.unitKey(item)));
+    const add = (bucket: Set<string>, side: ReplayUnit['side'], id: number): void => {
+      const key = `${side}:${id}`;
+      if (present.has(key) && key !== this.unitKey(unit)) {
+        bucket.add(key);
+      }
+    };
+    for (const contact of unit.contacts) {
+      add(contact.kind === 'melee' ? this.meleeKeys : this.fireOut, otherSide, contact.id);
+    }
+    for (const other of units) {
+      if (other.side === unit.side) {
+        continue;
+      }
+      for (const contact of other.contacts) {
+        if (contact.id === unit.id) {
+          add(contact.kind === 'melee' ? this.meleeKeys : this.fireIn, other.side, other.id);
+        }
+      }
+    }
+  }
+
+  private refreshHover(): void {
+    if (!this.hovered) {
+      return;
+    }
+    const still = (this.frames[this.frameIndex]?.units ?? []).find(
+      (unit) => unit.side === this.hovered?.side && unit.id === this.hovered?.id,
+    );
+    if (!still) {
+      this.hovered = null;
+      this.fireOut.clear();
+      this.fireIn.clear();
+      this.meleeKeys.clear();
+      return;
+    }
+    this.hovered = still;
+    this.rebuildLinks(still);
   }
 
   private stopPlay(): void {

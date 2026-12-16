@@ -5,6 +5,11 @@ export interface ReplayMorale {
   percent: number;
 }
 
+export interface ReplayContact {
+  kind: 'fire' | 'melee';
+  id: number;
+}
+
 export interface ReplayUnit {
   id: number;
   side: ArmySide;
@@ -16,6 +21,7 @@ export interface ReplayUnit {
   formation: string | null;
   men: number;
   effectiveness: number | null;
+  contacts: ReplayContact[];
 }
 
 export interface ReplayFrame {
@@ -39,4 +45,5 @@ export interface ReplayLaunch {
   label: string | null;
   mapCells: MapCell[] | null;
   strategicPoints: Array<{ x: number; y: number }>;
+  mainTerrain: string | null;
 }

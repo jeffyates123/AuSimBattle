@@ -90,6 +90,14 @@
             title="Show or hide the furthest firing range. Fed Combat draws the federation under the pointer. All Combat draws every federation."
             (click)="toggleRange()"
           >Range</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="tipsOn"
+            [attr.aria-pressed]="tipsOn"
+            title="Show or hide the federation tooltip"
+            (click)="toggleTips()"
+          >Tips</button>
           <div role="radiogroup" aria-label="Federation chip display">
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedNo'" [class.active]="chipMode === 'fedNo'" (click)="chipMode = 'fedNo'">No</button>
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedType'" [class.active]="chipMode === 'fedType'" (click)="chipMode = 'fedType'">Ty</button>
@@ -125,7 +133,7 @@
           <span class="muted">Parsing...</span>
         }
       </div>
-      @if (hovered) {
+      @if (hovered && tipsOn) {
         <div class="unit-tip" role="tooltip" [style.left.px]="tipLeft" [style.top.px]="tipTop">
           @for (row of tipRows(); track row.label) {
             <div class="tip-row"><span>{{ row.label }}</span><b>{{ row.value }}</b></div>
@@ -207,4 +215,16 @@
       </div>
     </section>
   }
+  <div class="session-bar">
+    <div class="session-identity">
+      <button type="button" class="paired-action" (click)="openPlanner()">Planner</button>
+      <span class="muted">Signed in as {{ sessionUser()?.displayName || sessionUser()?.username }}</span>
+      @if (isAdminUser()) {
+        <button type="button" class="paired-action" (click)="goToAdmin()">Admin</button>
+      }
+      @if (canSignOut()) {
+        <button type="button" class="paired-action" (click)="signOut()">Sign out</button>
+      }
+    </div>
+  </div>
 </main>

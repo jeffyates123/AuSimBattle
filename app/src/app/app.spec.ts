@@ -1270,6 +1270,31 @@ describe('App', () => {
       cellLabel(cell: { feature: string; height: number; token: string }): string;
     };
     expect(replay.battle?.battleNo).toBe(196);
+    replayFixture.detectChanges();
+    const planner = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Planner',
+    );
+    expect(planner).toBeTruthy();
+    replayFixture.detectChanges();
+    const tips = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
+    ) as HTMLButtonElement;
+    expect(tips?.classList.contains('active')).toBe(true);
+    const replayView = replayFixture.componentInstance as unknown as {
+      frames: Array<{ units: Array<{ side: string; id: number; x: number; y: number }> }>;
+      hoverUnit(unit: { side: string; id: number; x: number; y: number }, event: MouseEvent): void;
+    };
+    const unit = replayView.frames[0]?.units[0];
+    expect(unit).toBeTruthy();
+    replayView.hoverUnit(unit!, new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('.unit-tip')).toBeTruthy();
+    tips.click();
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('.unit-tip')).toBeNull();
+    tips.click();
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('.unit-tip')).toBeTruthy();
     const cells = replay.rows.flat();
     expect(new Set(cells.map((cell) => cell.height)).size).toBeGreaterThan(1);
     const marked = cells.find((cell) => cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$');
@@ -1328,5 +1353,64 @@ describe('App', () => {
     fixture.detectChanges();
     expect(app.fedsHidden).toBe(false);
     expect(app.cellChips(11, 1).length).toBeGreaterThan(0);
+  });
+
+  it('shows federation details and firing range on the deployment map', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      hoverFed(unit: { id: number; troopCode: string }, kind: 'own' | 'enemy', event: MouseEvent): void;
+      toggleRangeMode(): void;
+      selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
+      rangeMode: 'fed' | 'all';
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+    const labels = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
+    expect(labels).toContain('Ty');
+    expect(labels).not.toContain('Sh');
+    expect(labels).toContain('Fed Range');
+    expect(labels).toContain('Tips');
+    expect(labels).toContain('Set-up');
+
+    const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
+    const click = new MouseEvent('click');
+    app.onPaletteUnitClick(click, unit.id);
+    app.onCellClick(click, 11, 1);
+    app.hoverFed(unit, 'own', new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
+    fixture.detectChanges();
+
+    const tip = fixture.nativeElement.querySelector('.unit-tip') as HTMLElement;
+    expect(tip.textContent).toContain('GR');
+    expect(tip.textContent).toContain('Range');
+    expect(tip.textContent).toContain('6');
+    const fedLine = fixture.nativeElement.querySelector('.range-overlay rect') as SVGRectElement;
+    expect(fedLine).toBeTruthy();
+
+    const tips = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips') as HTMLButtonElement;
+    tips.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.unit-tip')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.range-overlay rect')).toBeTruthy();
+
+    const range = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Fed Range') as HTMLButtonElement;
+    range.click();
+    fixture.detectChanges();
+    expect(app.rangeMode).toBe('all');
+    expect(fixture.nativeElement.querySelector('button.mode-toggle')?.textContent?.trim()).toBe('All Range');
+    const setup = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Set-up',
+    ) as HTMLButtonElement;
+    setup.click();
+    fixture.detectChanges();
+    const zoomed = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
+    expect(zoomed).toContain('Battle field');
+    expect(zoomed).not.toContain('Set-up');
   });
 });

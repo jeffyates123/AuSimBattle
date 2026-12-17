@@ -61,7 +61,7 @@ type ArmyPlanState = {
 })
 export class App {
   protected readonly chipDisplayModes = [
-    { value: 'shortName', label: 'Short name', short: 'Sh', row: 1 },
+    { value: 'shortName', label: 'Type', short: 'Ty', row: 1 },
     { value: 'experience', label: 'Experience', short: 'EF', row: 1 },
     { value: 'handCombat', label: 'Hand combat', short: 'HC', row: 1 },
     { value: 'range', label: 'Range', short: 'RG', row: 1 },
@@ -112,6 +112,11 @@ export class App {
   protected warningMessage: string | null = null;
   protected sheetView: 'header' | 'deploy' = 'header';
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
+  protected rangeMode: 'fed' | 'all' = 'fed';
+  protected tipsOn = true;
+  protected hoveredFed: { unit: FederationUnit; kind: 'own' | 'enemy' } | null = null;
+  protected tipLeft = 0;
+  protected tipTop = 0;
   protected chipLabelMode: ChipLabelMode = 'shortName';
   private readonly armyChipModes = new Set<ArmyChipMode>(['shortName', 'experience', 'handCombat', 'range', 'speed', 'troopSpec']);
   protected valueEntry: {
@@ -749,24 +754,31 @@ export class App {
     if (id === null) {
       return '';
     }
-    const kind = this.highlightedFederationKind;
     const unit = this.federationUnit(id, this.highlightedFederationKind);
     if (!unit) {
       return '';
     }
+    return this.modeValue(unit, this.highlightedFederationKind, mode);
+  }
+
+  private modeValue(
+    unit: FederationUnit,
+    kind: 'own' | 'enemy',
+    mode: (typeof this.chipDisplayModes)[number]['value'],
+  ): string {
     if (this.isArmyChipMode(mode)) {
       return this.armyChipText(unit, mode);
     }
     if (mode === 'fedNo') {
       return this.fedNoLabel(unit.id, kind);
     }
-    const row = kind === 'own' ? this.orderRowFor(id) : this.enemyOrderRowFor(id);
+    const row = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
     if (mode === 'xy') {
       if (row && (row.start.x !== null || row.start.y !== null)) {
         return this.formatCoordinate(row.start);
       }
       if (kind === 'own') {
-        const placed = this.placements.get(id);
+        const placed = this.placements.get(unit.id);
         return placed ? `${placed.x}/${placed.y}` : '';
       }
       const placed = this.enemyStartCoordinate(unit) ?? unit.start;
@@ -1943,22 +1955,319 @@ export class App {
     return `Main Terrain: ${this.parsedTurn?.battleBrief.mainTerrain ?? ''}`;
   }
 
-  protected opponentArmyLabel(): string {
-    const brief = this.parsedTurn?.battleBrief;
-    const selected = this.selectedArmySide ?? (this.header?.army === 'Army B' ? 'B' : 'A');
-    const opponentSide = selected === 'A' ? 'B' : 'A';
-    const opponent = opponentSide === 'A' ? brief?.deploymentAreaA : brief?.deploymentAreaB;
-    const name = opponent?.name ?? 'unknown';
-    const count = opponent?.maxFederations ?? 'unknown';
-    return `Army ${opponentSide}: ${name} (${count} Federations)`;
-  }
-
   protected toggleMapZoom(): void {
     this.mapZoomed = !this.mapZoomed;
   }
 
   protected toggleFedsHidden(): void {
     this.fedsHidden = !this.fedsHidden;
+    if (this.fedsHidden) {
+      this.clearFedHover();
+    }
+  }
+
+  protected toggleRangeMode(): void {
+    this.rangeMode = this.rangeMode === 'fed' ? 'all' : 'fed';
+  }
+
+  protected toggleTips(): void {
+    this.tipsOn = !this.tipsOn;
+  }
+
+  protected hoverFed(unit: FederationUnit, kind: 'own' | 'enemy', event: MouseEvent): void {
+    this.hoveredFed = { unit, kind };
+    this.placeFedTip(event);
+    this.changeDetector.markForCheck();
+  }
+
+  protected moveFedTip(event: MouseEvent): void {
+    if (!this.hoveredFed) {
+      return;
+    }
+    this.placeFedTip(event);
+    this.changeDetector.markForCheck();
+  }
+
+  protected clearFedHover(): void {
+    this.hoveredFed = null;
+    this.changeDetector.markForCheck();
+  }
+
+  protected leaveFed(event: MouseEvent): void {
+    const next = event.relatedTarget;
+    const element = next instanceof Element ? next : next instanceof Node ? next.parentElement : null;
+    if (element?.closest('.unit-tip, .unit-card')) {
+      return;
+    }
+    this.clearFedHover();
+  }
+
+  protected tipRows(): Array<{ label: string; value: string }> {
+    const hover = this.hoveredFed;
+    if (!hover) {
+      return [];
+    }
+    const armyName = this.chipArmyName(hover.kind) ?? '';
+    const rule = this.rules.getBattalionRuleByShortName(armyName, hover.unit.troopCode);
+    const rows: Array<{ label: string; value: string }> = [
+      { label: 'Fed', value: String(hover.unit.id) },
+      { label: 'Army', value: armyName || '—' },
+    ];
+    for (const mode of this.chipDisplayModes) {
+      let value = this.modeValue(hover.unit, hover.kind, mode.value);
+      if (mode.value === 'shortName' && rule?.typeName) {
+        value = value ? `${value} ${rule.typeName}` : rule.typeName;
+      }
+      rows.push({ label: mode.label, value: value || '—' });
+    }
+    rows.push({ label: 'Men', value: hover.unit.men == null ? '—' : String(hover.unit.men) });
+    rows.push({ label: 'Morale', value: hover.unit.morale == null ? '—' : String(hover.unit.morale) });
+    return rows;
+  }
+
+  protected rangeViewBox(): string {
+    const metrics = this.rangeMetrics();
+    return metrics ? `0 0 ${metrics.width} ${metrics.height}` : '0 0 0 0';
+  }
+
+  protected rangeLines(): Array<{ key: string; x: number; y: number; w: number; h: number; color: string }> {
+    const metrics = this.rangeMetrics();
+    if (!metrics) {
+      return [];
+    }
+    return this.rangeTargets().flatMap((target) => {
+      const box = this.rangeBox(target, metrics);
+      return box ? [{ key: target.key, ...box, color: this.rangeColor(target.kind) }] : [];
+    });
+  }
+
+  protected rangeBorders(): Array<{ key: string; d: string; color: string }> {
+    const metrics = this.rangeMetrics();
+    if (!metrics) {
+      return [];
+    }
+    const targets = this.rangeTargets();
+    const borders: Array<{ key: string; d: string; color: string }> = [];
+    for (const kind of ['own', 'enemy'] as const) {
+      const outline = this.rangeOutline(targets.filter((target) => target.kind === kind), metrics);
+      if (outline) {
+        borders.push({ key: kind, d: outline, color: this.rangeColor(kind) });
+      }
+    }
+    return borders;
+  }
+
+  protected hoverRange(): { x: number; y: number; w: number; h: number; color: string } | null {
+    const hover = this.hoveredFed;
+    const metrics = this.rangeMetrics();
+    if (this.rangeMode !== 'all' || !hover || !metrics) {
+      return null;
+    }
+    const target = this.rangeTargets().find((item) => item.key === `${hover.kind}-${hover.unit.id}`);
+    const box = target ? this.rangeBox(target, metrics) : null;
+    return box ? { ...box, color: this.rangeColor(hover.kind, true) } : null;
+  }
+
+  private placeFedTip(event: MouseEvent): void {
+    const width = 220;
+    const height = 520;
+    const offset = 14;
+    let left = event.clientX + offset;
+    let top = event.clientY + offset;
+    if (left + width > window.innerWidth) {
+      left = event.clientX - width - offset;
+    }
+    if (top + height > window.innerHeight) {
+      top = Math.max(8, event.clientY - height - offset);
+    }
+    this.tipLeft = Math.max(8, left);
+    this.tipTop = Math.max(8, top);
+  }
+
+  private rangeMetrics(): {
+    cellW: number;
+    cellH: number;
+    axis: number;
+    minX: number;
+    maxX: number;
+    minY: number;
+    maxY: number;
+    width: number;
+    height: number;
+  } | null {
+    const columns = this.visibleColumns();
+    const rows = this.visibleRows();
+    const minY = rows[0]?.[0]?.y;
+    if (!columns.length || minY === undefined) {
+      return null;
+    }
+    const cellW = this.isMapZoomed() ? 49.5 : 33;
+    const cellH = this.isMapZoomed() ? 33 : 22;
+    const axis = 22;
+    const maxY = rows[rows.length - 1]?.[0]?.y ?? minY;
+    return {
+      cellW,
+      cellH,
+      axis,
+      minX: columns[0],
+      maxX: columns[columns.length - 1],
+      minY,
+      maxY,
+      width: axis + columns.length * cellW,
+      height: axis + rows.length * cellH,
+    };
+  }
+
+  private rangeTargets(): Array<{ key: string; x: number; y: number; range: number; kind: 'own' | 'enemy' }> {
+    const targets: Array<{ key: string; x: number; y: number; range: number; kind: 'own' | 'enemy' }> = [];
+    const add = (unit: FederationUnit, kind: 'own' | 'enemy'): void => {
+      const coord = kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit);
+      const range = this.rules.getBattalionRuleByShortName(this.chipArmyName(kind), unit.troopCode)?.range;
+      if (!coord || !range) {
+        return;
+      }
+      targets.push({ key: `${kind}-${unit.id}`, x: coord.x, y: coord.y, range, kind });
+    };
+    if (this.rangeMode === 'fed') {
+      if (this.hoveredFed) {
+        add(this.hoveredFed.unit, this.hoveredFed.kind);
+      }
+      return targets;
+    }
+    for (const unit of this.selectedArmy?.units ?? []) {
+      add(unit, 'own');
+    }
+    for (const unit of this.enemyArmy?.units ?? []) {
+      add(unit, 'enemy');
+    }
+    return targets;
+  }
+
+  private rangeBox(
+    target: { x: number; y: number; range: number },
+    metrics: { cellW: number; cellH: number; axis: number; minX: number; maxX: number; minY: number; maxY: number },
+  ): { x: number; y: number; w: number; h: number } | null {
+    const minX = Math.max(metrics.minX, target.x - target.range);
+    const maxX = Math.min(metrics.maxX, target.x + target.range);
+    const minY = Math.max(metrics.minY, target.y - target.range);
+    const maxY = Math.min(metrics.maxY, target.y + target.range);
+    if (minX > maxX || minY > maxY) {
+      return null;
+    }
+    return {
+      x: metrics.axis + (minX - metrics.minX) * metrics.cellW,
+      y: metrics.axis + (minY - metrics.minY) * metrics.cellH,
+      w: (maxX - minX + 1) * metrics.cellW,
+      h: (maxY - minY + 1) * metrics.cellH,
+    };
+  }
+
+  private rangeColor(kind: 'own' | 'enemy', light = false): string {
+    const side = kind === 'own' ? this.selectedArmySide : this.selectedArmySide === 'A' ? 'B' : 'A';
+    if (side === 'B') {
+      return light ? '#90caf9' : '#1565c0';
+    }
+    return light ? '#ef9a9a' : '#c62828';
+  }
+
+  private rangeOutline(
+    targets: Array<{ x: number; y: number; range: number }>,
+    metrics: { cellW: number; cellH: number; axis: number; minX: number; maxX: number; minY: number; maxY: number },
+  ): string {
+    const covered = new Set<string>();
+    for (const target of targets) {
+      const minX = Math.max(metrics.minX, target.x - target.range);
+      const maxX = Math.min(metrics.maxX, target.x + target.range);
+      const minY = Math.max(metrics.minY, target.y - target.range);
+      const maxY = Math.min(metrics.maxY, target.y + target.range);
+      for (let y = minY; y <= maxY; y += 1) {
+        for (let x = minX; x <= maxX; x += 1) {
+          covered.add(`${x},${y}`);
+        }
+      }
+    }
+    if (!covered.size) {
+      return '';
+    }
+    const outside = new Set<string>();
+    const stack: Array<[number, number]> = [];
+    const visit = (x: number, y: number): void => {
+      if (x < metrics.minX - 1 || y < metrics.minY - 1 || x > metrics.maxX + 1 || y > metrics.maxY + 1) {
+        return;
+      }
+      const key = `${x},${y}`;
+      if (outside.has(key) || covered.has(key)) {
+        return;
+      }
+      outside.add(key);
+      stack.push([x, y]);
+    };
+    for (let x = metrics.minX - 1; x <= metrics.maxX + 1; x += 1) {
+      visit(x, metrics.minY - 1);
+      visit(x, metrics.maxY + 1);
+    }
+    for (let y = metrics.minY; y <= metrics.maxY; y += 1) {
+      visit(metrics.minX - 1, y);
+      visit(metrics.maxX + 1, y);
+    }
+    while (stack.length) {
+      const [x, y] = stack.pop()!;
+      visit(x - 1, y);
+      visit(x + 1, y);
+      visit(x, y - 1);
+      visit(x, y + 1);
+    }
+    const isOuter = (x: number, y: number): boolean =>
+      x < metrics.minX || y < metrics.minY || x > metrics.maxX || y > metrics.maxY || outside.has(`${x},${y}`);
+    const px = (x: number): number => metrics.axis + (x - metrics.minX) * metrics.cellW;
+    const py = (y: number): number => metrics.axis + (y - metrics.minY) * metrics.cellH;
+    const horizontal = new Map<number, Array<[number, number]>>();
+    const vertical = new Map<number, Array<[number, number]>>();
+    const addSpan = (bucket: Map<number, Array<[number, number]>>, fixed: number, start: number, end: number): void => {
+      const spans = bucket.get(fixed) ?? [];
+      spans.push([start, end]);
+      bucket.set(fixed, spans);
+    };
+    for (const key of covered) {
+      const [x, y] = key.split(',').map(Number);
+      if (isOuter(x, y - 1)) {
+        addSpan(horizontal, py(y), px(x), px(x + 1));
+      }
+      if (isOuter(x, y + 1)) {
+        addSpan(horizontal, py(y + 1), px(x), px(x + 1));
+      }
+      if (isOuter(x - 1, y)) {
+        addSpan(vertical, px(x), py(y), py(y + 1));
+      }
+      if (isOuter(x + 1, y)) {
+        addSpan(vertical, px(x + 1), py(y), py(y + 1));
+      }
+    }
+    const merge = (spans: Array<[number, number]>): Array<[number, number]> => {
+      spans.sort((left, right) => left[0] - right[0]);
+      const merged: Array<[number, number]> = [];
+      for (const [start, end] of spans) {
+        const last = merged.at(-1);
+        if (last && last[1] === start) {
+          last[1] = end;
+        } else {
+          merged.push([start, end]);
+        }
+      }
+      return merged;
+    };
+    const parts: string[] = [];
+    for (const [y, spans] of horizontal) {
+      for (const [x1, x2] of merge(spans)) {
+        parts.push(`M ${x1} ${y} L ${x2} ${y}`);
+      }
+    }
+    for (const [x, spans] of vertical) {
+      for (const [y1, y2] of merge(spans)) {
+        parts.push(`M ${x} ${y1} L ${x} ${y2}`);
+      }
+    }
+    return parts.join(' ');
   }
 
   protected isMapZoomed(): boolean {

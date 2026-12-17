@@ -344,7 +344,9 @@
                 (dragend)="onUnitDragEnd()"
                 (click)="onPaletteUnitClick($event, unit.id)"
                 (contextmenu)="onChipContextMenu($event, unit.id, 'own')"
-                [title]="'Federation ' + unit.id"
+                (mouseenter)="hoverFed(unit, 'own', $event)"
+                (mousemove)="moveFedTip($event)"
+                (mouseleave)="leaveFed($event)"
               >
                 <span class="chip-text" [class.wide]="chipText(unit).length > 3">{{ chipText(unit) }}</span>
               </div>
@@ -379,10 +381,27 @@
               >{{ fedsHidden ? 'Show' : 'Hide' }}</button>
               <button
                 type="button"
+                class="mode-toggle"
+                [class.active]="rangeMode === 'all'"
+                [attr.aria-pressed]="rangeMode === 'all'"
+                [title]="rangeMode === 'fed' ? 'Firing range of the federation under the pointer. Click for every deployed federation.' : 'Firing range of every deployed federation. Click for the federation under the pointer.'"
+                (click)="toggleRangeMode()"
+              >{{ rangeMode === 'fed' ? 'Fed Range' : 'All Range' }}</button>
+              <button
+                type="button"
+                class="mode-toggle"
+                [class.active]="tipsOn"
+                [attr.aria-pressed]="tipsOn"
+                title="Show or hide the federation tooltip"
+                (click)="toggleTips()"
+              >Tips</button>
+              <button
+                type="button"
+                class="field-toggle"
                 [class.active]="isMapZoomed()"
-                title="Toggle focus on set-up area or whole battlefield"
+                [title]="isMapZoomed() ? 'Show the whole battle field' : 'Crop the map to the set-up area'"
                 (click)="toggleMapZoom()"
-              >Set-up</button>
+              >{{ isMapZoomed() ? 'Battle field' : 'Set-up' }}</button>
             </div>
           }
           <div class="chip-display-picker" role="radiogroup" aria-label="Federation chip display mode">
@@ -434,6 +453,14 @@
         </div>
         </div>
       </div>
+      @if (hoveredFed && tipsOn) {
+        <div class="unit-tip" role="tooltip" [style.left.px]="tipLeft" [style.top.px]="tipTop" (mouseleave)="leaveFed($event)">
+          @for (row of tipRows(); track row.label) {
+            <div class="tip-row"><span>{{ row.label }}</span><b>{{ row.value }}</b></div>
+          }
+        </div>
+      }
+      <div class="map-frame">
       <div
         class="map-grid"
         [class.zoomed]="isMapZoomed()"
@@ -492,7 +519,9 @@
                         (click)="onChipClick($event, occupant.unit.id, occupant.kind)"
                         (contextmenu)="onChipContextMenu($event, occupant.unit.id, occupant.kind)"
                         (dragstart)="occupant.kind === 'own' && chipDragEnabled(occupant.unit) && onUnitDragStart($event, occupant.unit.id)"
-                        [title]="'Federation ' + occupant.unit.id"
+                        (mouseenter)="hoverFed(occupant.unit, occupant.kind, $event)"
+                        (mousemove)="moveFedTip($event)"
+                        (mouseleave)="leaveFed($event)"
                       >
                         <span class="chip-text" [class.wide]="chipText(occupant.unit).length > 3">{{ chipText(occupant.unit) }}</span>
                       </div>
@@ -505,6 +534,18 @@
             </div>
           }
         }
+      </div>
+      <svg class="range-overlay" [attr.viewBox]="rangeViewBox()" aria-hidden="true">
+        @for (line of rangeLines(); track line.key) {
+          <rect [attr.x]="line.x" [attr.y]="line.y" [attr.width]="line.w" [attr.height]="line.h" fill="none" [attr.stroke]="line.color" stroke-width="2" />
+        }
+        @for (border of rangeBorders(); track border.key) {
+          <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
+        }
+        @if (hoverRange(); as hover) {
+          <rect [attr.x]="hover.x" [attr.y]="hover.y" [attr.width]="hover.w" [attr.height]="hover.h" fill="none" [attr.stroke]="hover.color" stroke-width="5" />
+        }
+      </svg>
       </div>
     </section>
   }

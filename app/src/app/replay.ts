@@ -1,5 +1,6 @@
 import { ChangeDetectorRef, Component, OnDestroy, ViewEncapsulation } from '@angular/core';
 import { Router } from '@angular/router';
+import { AuthService, signInDisabled } from './services/auth.service';
 import { ReplayBattle, ReplayFrame, ReplayLaunch, ReplayUnit } from './models/replay';
 import { ArmySide, MapCell, SetupZone } from './models/turn';
 import { ReplayHandoffService } from './services/replay-handoff.service';
@@ -36,6 +37,7 @@ export class ReplayComponent implements OnDestroy {
   protected fedsHidden = false;
   protected combatView: 'fed' | 'all' = 'fed';
   protected rangeOn = false;
+  protected tipsOn = true;
   protected hovered: ReplayUnit | null = null;
   protected tipLeft = 0;
   protected tipTop = 0;
@@ -70,6 +72,7 @@ export class ReplayComponent implements OnDestroy {
     private readonly turnParser: TurnParserService,
     private readonly betaData: BetaDataService,
     private readonly router: Router,
+    private readonly auth: AuthService,
     private readonly changeDetector: ChangeDetectorRef,
   ) {
     this.launch = this.handoff.launch;
@@ -420,6 +423,35 @@ export class ReplayComponent implements OnDestroy {
 
   protected toggleRange(): void {
     this.rangeOn = !this.rangeOn;
+  }
+
+  protected toggleTips(): void {
+    this.tipsOn = !this.tipsOn;
+  }
+
+  protected sessionUser(): { username: string; isAdmin: boolean; displayName: string } | null {
+    return this.auth.currentUser();
+  }
+
+  protected isAdminUser(): boolean {
+    return this.auth.currentUser()?.isAdmin === true;
+  }
+
+  protected canSignOut(): boolean {
+    return !signInDisabled;
+  }
+
+  protected async openPlanner(): Promise<void> {
+    await this.router.navigateByUrl('/planner');
+  }
+
+  protected async goToAdmin(): Promise<void> {
+    await this.router.navigateByUrl('/admin');
+  }
+
+  protected async signOut(): Promise<void> {
+    await this.auth.logout();
+    await this.router.navigateByUrl('/login');
   }
 
   protected rangeLines(): Array<{ key: string; x: number; y: number; w: number; h: number; color: string }> {

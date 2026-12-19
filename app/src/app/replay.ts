@@ -10,6 +10,8 @@ import { TurnParserService } from './services/turn-parser.service';
 import { BetaDataService } from './services/beta-data.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
 import { expectedResultsCode, missingResultsPrompt, turnArchiveName, turnNationGame } from './services/turn-archive-name';
+import { blockedSquares } from './services/firing-sight';
+import { marchBudget, reachableSquares, type MarchTerrain } from './services/march-reach';
 
 type ChipMode = 'fedNo' | 'fedType' | 'effectiveness' | 'order' | 'formation' | 'troopSpec';
 type TroopFamily = 'infantry' | 'cavalry' | 'artillery';
@@ -37,6 +39,7 @@ export class ReplayComponent implements OnDestroy {
   protected fedsHidden = false;
   protected combatView: 'fed' | 'all' = 'fed';
   protected rangeOn = false;
+  protected marchOn = false;
   protected tipsOn = true;
   protected hovered: ReplayUnit | null = null;
   protected tipLeft = 0;
@@ -425,6 +428,10 @@ export class ReplayComponent implements OnDestroy {
     this.rangeOn = !this.rangeOn;
   }
 
+  protected toggleMarch(): void {
+    this.marchOn = !this.marchOn;
+  }
+
   protected toggleTips(): void {
     this.tipsOn = !this.tipsOn;
   }
@@ -454,34 +461,103 @@ export class ReplayComponent implements OnDestroy {
     await this.router.navigateByUrl('/login');
   }
 
-  protected rangeLines(): Array<{ key: string; x: number; y: number; w: number; h: number; color: string }> {
-    if (!this.rangeOn) {
+  protected marchSquares(): Array<{ key: string; x: number; y: number; w: number; h: number }> {
+    if (!this.marchOn || !this.hovered) {
       return [];
     }
-    const units = this.combatView === 'all' ? (this.frames[this.frameIndex]?.units ?? []) : this.hovered ? [this.hovered] : [];
+    const start = this.boundStart(this.hovered);
+    const movement = this.rules.getSimBattleStore().movement;
+    const budget = marchBudget(
+      this.battalionRule(this.hovered)?.simMovement ?? null,
+      start.order,
+      movement.fleeingMovementPercentOfMpPerHalfRound,
+    );
+    const squares = reachableSquares(start.x, start.y, budget, this.family(this.hovered), this.marchTerrain(), {
+      clear: movement.baseMpCostByTerrain.clear,
+      forest_woods: movement.baseMpCostByTerrain.forest_woods,
+      villages: movement.baseMpCostByTerrain.villages,
+      entrenchments: movement.baseMpCostByTerrain.entrenchments,
+      river: movement.baseMpCostByTerrain.river,
+      fortress_walls: movement.baseMpCostByTerrain.fortress_walls,
+      altitudeRiseCostPerLevel: movement.altitudeRiseCostPerLevel,
+    });
     const cellW = 33;
     const cellH = 22;
     const axis = 22;
-    const lines: Array<{ key: string; x: number; y: number; w: number; h: number; color: string }> = [];
-    for (const unit of units) {
-      const range = this.battalionRule(unit)?.range;
-      if (!range) {
+    return squares.map((square) => ({
+      key: `${square.x},${square.y}`,
+      x: axis + (square.x - 1) * cellW,
+      y: axis + (square.y - 1) * cellH,
+      w: cellW,
+      h: cellH,
+    }));
+  }
+
+  protected rangeLines(): Array<{ key: string; x: number; y: number; w: number; h: number; color: string; estimate: boolean }> {
+    if (!this.rangeOn) {
+      return [];
+    }
+    const lines: Array<{ key: string; x: number; y: number; w: number; h: number; color: string; estimate: boolean }> = [];
+    for (const unit of this.rangeUnits()) {
+      const box = this.rangeBox(unit, false);
+      if (box) {
+        lines.push(box);
+      }
+      const start = this.boundStart(unit);
+      if (start.x === unit.x && start.y === unit.y) {
         continue;
       }
-      const minX = Math.max(1, unit.x - range);
-      const maxX = Math.min(45, unit.x + range);
-      const minY = Math.max(1, unit.y - range);
-      const maxY = Math.min(40, unit.y + range);
-      lines.push({
-        key: `${unit.side}-${unit.id}`,
-        x: axis + (minX - 1) * cellW,
-        y: axis + (minY - 1) * cellH,
-        w: (maxX - minX + 1) * cellW,
-        h: (maxY - minY + 1) * cellH,
-        color: unit.side === 'A' ? '#c62828' : '#1565c0',
-      });
+      const estimate = this.rangeBox(start, true);
+      if (estimate) {
+        lines.push(estimate);
+      }
     }
     return lines;
+  }
+
+  protected blockedRangeSquares(): Array<{ key: string; x: number; y: number; w: number; h: number }> {
+    if (!this.rangeOn) {
+      return [];
+    }
+    const cellW = 33;
+    const cellH = 22;
+    const axis = 22;
+    const sight = this.rows.flat().map((cell) => ({
+      x: cell.x,
+      y: cell.y,
+      height: cell.height === 0 ? 10 : cell.height,
+      blocks: cell.feature === 'woods' || cell.feature === 'builtup' || cell.feature === 'special' || cell.feature === 'impassable',
+    }));
+    const squares: Array<{ key: string; x: number; y: number; w: number; h: number }> = [];
+    const seen = new Set<string>();
+    const mark = (unit: ReplayUnit, estimate: boolean): void => {
+      const range = this.battalionRule(unit)?.range;
+      if (!range) {
+        return;
+      }
+      for (const square of blockedSquares(unit.x, unit.y, range, sight)) {
+        const pixel = `${square.x},${square.y}`;
+        if (seen.has(pixel)) {
+          continue;
+        }
+        seen.add(pixel);
+        squares.push({
+          key: `${estimate ? 'est' : 'now'}:${unit.side}-${unit.id}:${pixel}`,
+          x: axis + (square.x - 1) * cellW,
+          y: axis + (square.y - 1) * cellH,
+          w: cellW,
+          h: cellH,
+        });
+      }
+    };
+    for (const unit of this.rangeUnits()) {
+      mark(unit, false);
+      const start = this.boundStart(unit);
+      if (start.x !== unit.x || start.y !== unit.y) {
+        mark(start, true);
+      }
+    }
+    return squares;
   }
 
   protected hoverRange(): { key: string; x: number; y: number; w: number; h: number; color: string } | null {
@@ -514,7 +590,7 @@ export class ReplayComponent implements OnDestroy {
     if (!this.rangeOn) {
       return [];
     }
-    const units = this.combatView === 'all' ? (this.frames[this.frameIndex]?.units ?? []) : this.hovered ? [this.hovered] : [];
+    const units = this.rangeUnits();
     const borders: Array<{ key: string; d: string; color: string }> = [];
     for (const side of ['A', 'B'] as const) {
       const outline = this.rangeOutline(units.filter((unit) => unit.side === side));
@@ -523,6 +599,74 @@ export class ReplayComponent implements OnDestroy {
       }
     }
     return borders;
+  }
+
+  private rangeUnits(): ReplayUnit[] {
+    if (this.combatView === 'all') {
+      return this.frames[this.frameIndex]?.units ?? [];
+    }
+    return this.hovered ? [this.hovered] : [];
+  }
+
+  private rangeBox(
+    unit: ReplayUnit,
+    estimate: boolean,
+  ): { key: string; x: number; y: number; w: number; h: number; color: string; estimate: boolean } | null {
+    const range = this.battalionRule(unit)?.range;
+    if (!range) {
+      return null;
+    }
+    const cellW = 33;
+    const cellH = 22;
+    const axis = 22;
+    const minX = Math.max(1, unit.x - range);
+    const maxX = Math.min(45, unit.x + range);
+    const minY = Math.max(1, unit.y - range);
+    const maxY = Math.min(40, unit.y + range);
+    return {
+      key: `${estimate ? 'est' : 'now'}-${unit.side}-${unit.id}`,
+      x: axis + (minX - 1) * cellW,
+      y: axis + (minY - 1) * cellH,
+      w: (maxX - minX + 1) * cellW,
+      h: (maxY - minY + 1) * cellH,
+      color: unit.side === 'A' ? '#c62828' : '#1565c0',
+      estimate,
+    };
+  }
+
+  /** Where this federation stood, and the order it had, when the bound started. */
+  private boundStart(unit: ReplayUnit): ReplayUnit {
+    for (const frame of this.frames) {
+      const found = frame.units.find((item) => item.id === unit.id && item.armyName === unit.armyName);
+      if (found) {
+        return found;
+      }
+    }
+    return unit;
+  }
+
+  private marchTerrain(): MarchTerrain[] {
+    const cells: MarchTerrain[] = [];
+    for (const row of this.rows) {
+      for (const cell of row) {
+        cells.push({
+          x: cell.x,
+          y: cell.y,
+          kind: cell.feature === 'woods'
+            ? 'woods'
+            : cell.feature === 'builtup'
+              ? 'village'
+              : cell.feature === 'water'
+                ? 'river'
+                : cell.feature === 'special' || cell.feature === 'impassable'
+                  ? 'wall'
+                  : 'clear',
+          height: cell.height === 0 ? 10 : cell.height,
+          entrenched: false,
+        });
+      }
+    }
+    return cells;
   }
 
   private rangeOutline(units: ReplayUnit[]): string {

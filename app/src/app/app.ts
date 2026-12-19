@@ -23,6 +23,9 @@ import { ReplayParserService } from './services/replay-parser.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
 import { expectedResultsCode, missingResultsPrompt, turnArchiveName } from './services/turn-archive-name';
+import { marchBudget, reachableSquares, type MarchTerrain } from './services/march-reach';
+import { orderWarnings } from './services/order-check';
+import { blockedSquares, type SightCell } from './services/firing-sight';
 
 type ChipLabelMode =
   | 'shortName'
@@ -105,6 +108,7 @@ export class App {
   protected exportError = '';
   protected missingSimWarning: string | null = null;
   protected savePrompt: { fileName: string; nextName: string } | null = null;
+  protected orderWarning: string[] | null = null;
   protected simFileChoices: string[] | null = null;
   protected turnLoadChoice: { simFiles: string[]; hasDraft: boolean } | null = null;
   protected clearAllPrompt = false;
@@ -113,6 +117,7 @@ export class App {
   protected sheetView: 'header' | 'deploy' = 'header';
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
   protected rangeMode: 'fed' | 'all' = 'fed';
+  protected marchOn = false;
   protected tipsOn = true;
   protected hoveredFed: { unit: FederationUnit; kind: 'own' | 'enemy' } | null = null;
   protected tipLeft = 0;
@@ -1385,7 +1390,51 @@ export class App {
     await this.router.navigateByUrl('/login');
   }
 
+  private orderProblems(): string[] {
+    if (!this.selectedArmy) {
+      return [];
+    }
+    return orderWarnings(this.selectedArmy.units.flatMap((unit) => {
+      const rule = this.rules.getBattalionRuleByShortName(this.selectedArmy?.name, unit.troopCode);
+      if (!rule) {
+        return [];
+      }
+      const row = this.orderRowFor(unit.id);
+      return [{
+        id: unit.id,
+        troopCode: unit.troopCode,
+        typeName: rule.typeName,
+        pioneer: unit.troopCode.trim().toLowerCase() === 'pi',
+        allowedFormations: rule.formations,
+        order: row?.primary.order ?? null,
+        altOrder: row?.alternative.order ?? null,
+        formation: row?.primary.formation ?? 1,
+        altFormation: row?.alternative.formation ?? null,
+      }];
+    }));
+  }
+
   protected async downloadSimSheet(): Promise<void> {
+    if (!this.selectedArmy || !this.selectedArmySide || !this.header) {
+      return;
+    }
+    const problems = this.orderProblems();
+    if (problems.length) {
+      this.orderWarning = problems.length > 8
+        ? [...problems.slice(0, 8), `And ${problems.length - 8} more.`]
+        : problems;
+      this.changeDetector.markForCheck();
+      return;
+    }
+    await this.beginSimExport();
+  }
+
+  protected async saveDespiteOrderWarnings(): Promise<void> {
+    this.orderWarning = null;
+    await this.beginSimExport();
+  }
+
+  private async beginSimExport(): Promise<void> {
     if (!this.selectedArmy || !this.selectedArmySide || !this.header) {
       return;
     }
@@ -1970,6 +2019,10 @@ export class App {
     this.rangeMode = this.rangeMode === 'fed' ? 'all' : 'fed';
   }
 
+  protected toggleMarch(): void {
+    this.marchOn = !this.marchOn;
+  }
+
   protected toggleTips(): void {
     this.tipsOn = !this.tipsOn;
   }
@@ -2066,6 +2119,118 @@ export class App {
     const target = this.rangeTargets().find((item) => item.key === `${hover.kind}-${hover.unit.id}`);
     const box = target ? this.rangeBox(target, metrics) : null;
     return box ? { ...box, color: this.rangeColor(hover.kind, true) } : null;
+  }
+
+  protected marchSquares(): Array<{ key: string; x: number; y: number; w: number; h: number }> {
+    if (!this.marchOn || !this.hoveredFed) {
+      return [];
+    }
+    const metrics = this.rangeMetrics();
+    const hover = this.hoveredFed;
+    const coord = hover.kind === 'own' ? this.displayedOwnCoordinate(hover.unit) : this.displayedEnemyCoordinate(hover.unit);
+    if (!metrics || !coord) {
+      return [];
+    }
+    const family = this.troopFamily(hover.unit, this.chipArmyName(hover.kind));
+    const movement = this.rules.getSimBattleStore().movement;
+    const row = hover.kind === 'own' ? this.orderRowFor(hover.unit.id) : this.enemyOrderRowFor(hover.unit.id);
+    const budget = marchBudget(
+      this.rules.getBattalionRuleByShortName(this.chipArmyName(hover.kind), hover.unit.troopCode)?.simMovement ?? null,
+      row?.primary.order ?? null,
+      movement.fleeingMovementPercentOfMpPerHalfRound,
+    );
+    const squares = reachableSquares(coord.x, coord.y, budget, family, this.marchTerrain(), {
+      clear: movement.baseMpCostByTerrain.clear,
+      forest_woods: movement.baseMpCostByTerrain.forest_woods,
+      villages: movement.baseMpCostByTerrain.villages,
+      entrenchments: movement.baseMpCostByTerrain.entrenchments,
+      river: movement.baseMpCostByTerrain.river,
+      fortress_walls: movement.baseMpCostByTerrain.fortress_walls,
+      altitudeRiseCostPerLevel: movement.altitudeRiseCostPerLevel,
+    });
+    return squares.flatMap((square) => {
+      if (square.x < metrics.minX || square.x > metrics.maxX || square.y < metrics.minY || square.y > metrics.maxY) {
+        return [];
+      }
+      return [{
+        key: `${square.x},${square.y}`,
+        x: metrics.axis + (square.x - metrics.minX) * metrics.cellW,
+        y: metrics.axis + (square.y - metrics.minY) * metrics.cellH,
+        w: metrics.cellW,
+        h: metrics.cellH,
+      }];
+    });
+  }
+
+  protected blockedRangeSquares(): Array<{ key: string; x: number; y: number; w: number; h: number }> {
+    const metrics = this.rangeMetrics();
+    if (!metrics) {
+      return [];
+    }
+    const sight = this.sightCells();
+    const squares: Array<{ key: string; x: number; y: number; w: number; h: number }> = [];
+    for (const target of this.rangeTargets()) {
+      for (const square of blockedSquares(target.x, target.y, target.range, sight)) {
+        if (square.x < metrics.minX || square.x > metrics.maxX || square.y < metrics.minY || square.y > metrics.maxY) {
+          continue;
+        }
+        squares.push({
+          key: `${target.key}:${square.x},${square.y}`,
+          x: metrics.axis + (square.x - metrics.minX) * metrics.cellW,
+          y: metrics.axis + (square.y - metrics.minY) * metrics.cellH,
+          w: metrics.cellW,
+          h: metrics.cellH,
+        });
+      }
+    }
+    return squares;
+  }
+
+  private sightCells(): SightCell[] {
+    const cells: SightCell[] = [];
+    for (const row of this.rows) {
+      for (const cell of row) {
+        cells.push({
+          x: cell.x,
+          y: cell.y,
+          height: cell.height === 0 ? 10 : cell.height,
+          blocks: cell.feature === 'woods' || cell.feature === 'builtup' || cell.feature === 'special' || cell.feature === 'impassable',
+        });
+      }
+    }
+    return cells;
+  }
+
+  private marchTerrain(): MarchTerrain[] {
+    const cells: MarchTerrain[] = [];
+    for (const row of this.rows) {
+      for (const cell of row) {
+        cells.push({
+          x: cell.x,
+          y: cell.y,
+          kind: this.marchKind(cell.feature),
+          height: cell.height === 0 ? 10 : cell.height,
+          entrenched: this.hasEntrenchment(cell.x, cell.y),
+        });
+      }
+    }
+    return cells;
+  }
+
+  private marchKind(feature: MapCell['feature']): MarchTerrain['kind'] {
+    if (feature === 'woods') {
+      return 'woods';
+    }
+    if (feature === 'builtup') {
+      return 'village';
+    }
+    if (feature === 'water') {
+      return 'river';
+    }
+    if (feature === 'special' || feature === 'impassable') {
+      return 'wall';
+    }
+    return 'clear';
   }
 
   private placeFedTip(event: MouseEvent): void {

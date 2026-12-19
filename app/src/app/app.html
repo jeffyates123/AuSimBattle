@@ -10,6 +10,20 @@
       </div>
     </div>
   }
+  @if (orderWarning) {
+    <div class="warning-backdrop">
+      <div class="warning-dialog" role="alertdialog" aria-label="Order does not match the troop type">
+        <p>These orders do not match the troop type.</p>
+        @for (problem of orderWarning; track problem) {
+          <p>{{ problem }}</p>
+        }
+        <div class="warning-actions">
+          <button type="button" (click)="saveDespiteOrderWarnings()">Save anyway</button>
+          <button type="button" (click)="orderWarning = null">Go back</button>
+        </div>
+      </div>
+    </div>
+  }
   @if (savePrompt) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="File already exists">
@@ -390,6 +404,14 @@
               <button
                 type="button"
                 class="mode-toggle"
+                [class.active]="marchOn"
+                [attr.aria-pressed]="marchOn"
+                title="Show how far the federation under the pointer can march this bound. Woods, villages, water, walls, entrenchments, and uphill ground cost more movement."
+                (click)="toggleMarch()"
+              >March</button>
+              <button
+                type="button"
+                class="mode-toggle"
                 [class.active]="tipsOn"
                 [attr.aria-pressed]="tipsOn"
                 title="Show or hide the federation tooltip"
@@ -536,11 +558,17 @@
         }
       </div>
       <svg class="range-overlay" [attr.viewBox]="rangeViewBox()" aria-hidden="true">
+        @for (square of marchSquares(); track square.key) {
+          <rect [attr.x]="square.x" [attr.y]="square.y" [attr.width]="square.w" [attr.height]="square.h" fill="rgba(249, 168, 37, 0.35)" stroke="#f9a825" stroke-width="2" />
+        }
         @for (line of rangeLines(); track line.key) {
           <rect [attr.x]="line.x" [attr.y]="line.y" [attr.width]="line.w" [attr.height]="line.h" fill="none" [attr.stroke]="line.color" stroke-width="2" />
         }
         @for (border of rangeBorders(); track border.key) {
           <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
+        }
+        @for (square of blockedRangeSquares(); track square.key) {
+          <rect [attr.x]="square.x" [attr.y]="square.y" [attr.width]="square.w" [attr.height]="square.h" fill="rgba(40, 40, 40, 0.4)" />
         }
         @if (hoverRange(); as hover) {
           <rect [attr.x]="hover.x" [attr.y]="hover.y" [attr.width]="hover.w" [attr.height]="hover.h" fill="none" [attr.stroke]="hover.color" stroke-width="5" />

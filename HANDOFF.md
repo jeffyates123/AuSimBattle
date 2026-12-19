@@ -1,6 +1,6 @@
 # AuSimBattle handoff
 
-Angular app for setting up an Austerlitz play-by-email sim battle, and for replaying a results turn. The planner runs in the browser. Beta server mode adds login and stores a copy of each loaded turn. A loaded `.txt` setup fills the sheet header, the federation tray, and the 45×40 battlefield. The same placements are stored in a browser draft and written into a SIM sheet workbook.
+Angular app for setting up an Austerlitz play-by-email sim battle, and for replaying a results turn. The planner runs in the browser. The beta server stores a copy of each loaded turn from a production build. Sign-in is switched off. A loaded `.txt` setup fills the sheet header, the federation tray, and the 45×40 battlefield. The same placements are stored in a browser draft and written into a SIM sheet workbook.
 
 `app/README.md` is the Angular CLI stub. This file is the handoff. Keep it as one document.
 
@@ -12,41 +12,37 @@ npm install
 npm start
 ```
 
-`npm start` and `npm run build` run `app/scripts/copy-sim-sheets.mjs` first. That copies repo-root files named `SIM Sheet v0.6-*.xlsx` into `app/public/sim-sheets/`. `npx ng serve` skips that copy. Port 4200 is often already taken; `npx ng serve --port 4201` works. Tests:
+`npm start` and `npm run build` run `app/scripts/copy-sim-sheets.mjs` first. That copies repo-root files named `SIM Sheet v0.6-*.xlsx` into `app/public/sim-sheets/`. It also copies turn files named like `136F0109.txt` or `136F0109.pdf` from `Austerlitz-Sim-Battle-Turns/battle-turns` into `app/public/battle-turns`, and the same names from the repo root into `app/public/turn-files`. `npx ng serve` skips that copy. Port 4200 is often already taken; `npx ng serve --port 4201` works. Tests:
 
 ```text
 cd app
 npx ng test
 ```
 
-Specs: `turn-parser.service.spec.ts` (reads `../124W0213.txt` and `../124D0113.txt`), `turn-archive-name.spec.ts`, `replay-parser.service.spec.ts`, `rules.service.spec.ts`, `excel-export.service.spec.ts`, `app.spec.ts`.
+Specs: `turn-parser.service.spec.ts` (reads `../124W0213.txt` and `../124D0113.txt`), `turn-archive-name.spec.ts`, `replay-parser.service.spec.ts`, `rules.service.spec.ts`, `excel-export.service.spec.ts`, `pdf-turn.spec.ts`, `firing-sight.spec.ts`, `march-reach.spec.ts`, `order-check.spec.ts`, `app.spec.ts`.
 
 The app is zoneless (no `zone.js`). After `await file.text()` and the other file fetches, `App` calls `ChangeDetectorRef.markForCheck()`. Any new async UI update needs the same, or a signal.
 
-## Beta server mode (login + stored battles)
+`npm start` is a development serve. It does not copy loaded turns to the server. Stored copies start after `npm run build` and `server` `npm start`, or from the Windows package.
 
-Use this when you want testers to log in and send turn/sheet data for parser fixes.
+## Beta server mode (stored battles)
+
+Use this when you want the built app served locally, with a copy of each loaded turn and SIM sheet.
+
+Sign-in is off in the app (`signInDisabled` in `app/src/app/services/auth.service.ts`) and on the server. Every request uses the local admin session `local` / `Local`. The login screen is still in the Angular app, and `AuthService` still posts to `/api/login` and `/api/logout` when sign-in is turned back on. The current server does not implement those routes. `server/.env.example` still lists the old password and cookie settings. The server does not read that file.
 
 ### Local or VPS run
 
 ```text
 cd server
 npm install
-copy .env.example .env
-# set passwords and cookie settings in .env
 npm start
 ```
-
-Required env vars:
-
-- `AUTH_AUTEST_PASSWORD`
-- `AUTH_AUADMIN_PASSWORD`
 
 Helpful env vars:
 
 - `PORT` (default `8080`)
-- `COOKIE_SECURE` (`true` on HTTPS, `false` for plain local HTTP testing)
-- `SESSION_TTL_HOURS` (default `24`)
+- `HOST` (default `127.0.0.1`)
 - `APP_DIST` (default `app/dist/ausim-battle/browser`)
 - `DATA_ROOT` (default `server/data/battles`)
 
@@ -59,22 +55,20 @@ npm run build
 
 Then start `server`. It serves `app/dist/ausim-battle/browser` and exposes:
 
-- `POST /api/login`, `POST /api/logout`, `GET /api/me`
+- `GET /api/me` (always the local admin session)
 - `POST /api/battles` (stores loaded turn text, including parse failures)
 - `POST /api/battles/:id/sheet` (stores the workbook copy after Save SIM)
-- `GET /api/setup-terrain?game=AU-124&letter=D&sim=196` (signed-in; returns the stored setup text for that nation, game, and sim)
-- `GET /api/turn-file?code=136F0209&sim=196` (signed-in; returns the next month's results turn when that file is on disk or already stored)
-- `GET /api/admin/battles`, `GET /api/admin/battles/:id/turn`, `GET /api/admin/battles/:id/sheet` (admin only)
+- `GET /api/setup-terrain?game=AU-124&letter=D&sim=196` (returns the stored setup text for that nation, game, and sim)
+- `GET /api/turn-file?code=136F0209&sim=196` (returns the next month's results turn when that file is on disk or already stored)
+- `GET /api/admin/battles`, `GET /api/admin/battles/:id/turn`, `GET /api/admin/battles/:id/sheet`
 
-A loaded turn is copied at once. The folder and file names come from the sheet:
+A production load copies the turn at once. The folder and file names come from the sheet:
 
 `{GameNo}_{StateLetter}_{MMYY}_Sim{N}`
 
 Example: game `AU-124`, the `AU 124 D` line, `Month: January 1813`, and `Simulated battle No. 196` become `AU-124_D_0113_Sim196`. The state letter is that single letter, not the nation name. A setup is `{folder}_Setup.txt`. A results turn is `{folder}_Battle.txt`. Save SIM writes `{folder}_Setup.xlsx` in the same folder. Loading the same game, letter, month, and sim again updates that folder. A setup and a battle saved from the same month share it. A different month is a different folder. The replay lookup ignores the month and uses the newest setup file for that game, state letter, and sim.
 
 If the `AU 124 D` line is missing, the copy stays in a timestamp folder under the original file name.
-
-Sessions are kept in memory. Restarting the server signs everyone out.
 
 Stored data layout:
 
@@ -83,6 +77,10 @@ Stored data layout:
 - `server/data/battles/{GameNo}_{StateLetter}_{MMYY}_Sim{N}/{folder}_Battle.txt`
 - `server/data/battles/{GameNo}_{StateLetter}_{MMYY}_Sim{N}/{folder}_Setup.xlsx` (after Save SIM)
 
+### Windows package
+
+On Windows, `npm run pack:windows` in `app` builds the app and writes `release/AuSimBattle`. That folder has a portable Node runtime, the built app, the server, `Start AuSim.bat`, and `UPDATE.txt`. The launcher starts the server on `http://127.0.0.1:8080`, stores battles under `data/battles`, and opens Chrome. An update replaces `runtime`, `app`, `server`, `Start AuSim.bat`, and `UPDATE.txt`, and leaves `data` in place.
+
 ### VPS + domain + HTTPS (Caddy)
 
 1. Create a small VPS (2 vCPU / 4 GB RAM is enough).
@@ -90,19 +88,18 @@ Stored data layout:
 3. Install Node LTS and Caddy.
 4. Clone repo, run `npm install` in `app` and `server`.
 5. Build app once with `npm run build` in `app`.
-6. Create `server/.env` with both passwords and `COOKIE_SECURE=true`.
-7. Run `npm start` in `server` under a process manager.
-8. Configure Caddy to proxy your domain to `http://127.0.0.1:8080`.
+6. Run `npm start` in `server` under a process manager. Leave `HOST` at `127.0.0.1` so only Caddy reaches the app.
+7. Configure Caddy to proxy your domain to `http://127.0.0.1:8080`.
 
 Caddy can issue and renew TLS certificates automatically for the domain.
 
 ## What the screen does
 
-1. First open shows **Austerlitz Simulated Battle Planner**, **Load New Turn**, and **Load Battle Field and Results**. There is no paste box. Sign-in is switched off in the app, so this screen opens directly. When sign-in is on, `/login` asks for a login, a password, and a name. An admin then opens `/admin`. Anyone else opens the planner.
+1. First open shows **Austerlitz Simulated Battle Planner**, **Load New Turn**, and **Load Battle Field and Results**. There is no paste box. Sign-in is switched off, so this screen opens directly. The session name is **Local**. `/admin` opens for that local session. `/login` redirects to the planner.
 2. **Load New Turn** opens a `.txt` or `.pdf` file picker. A PDF is converted to text, saved as a `.txt` of the same name, and that text is what gets loaded and stored. A valid file hides the empty state. An invalid file clears the turn and shows the error. The new turn is shown from the file only. If a matching SIM sheet or a browser draft exists, a dialog offers three kinds of choice: each matching SIM sheet, **Restore last draft** when a draft exists, and **Load turn only**. Choosing a sheet opens it. **Restore last draft** puts that draft back. **Load turn only** leaves the turn file as loaded. If neither a sheet nor a draft exists, the turn file is shown with no dialog. A file that contains both a battle field and results asks which to open: **Sim Battle field**, **Sim Battle results**, or **Load Battle Field and Results**.
-3. The title bar then has **Header** and **Deploy**, the placed count, **Load New Turn**, **Load Battle Field and Results**, **Save SIM**, and **Load SIM**. The army choice sits on the header sheet.
-4. **Hide**, **Fed Range** / **All Range**, **Tips**, and **Set-up** / **Battle field** sit on the map. **Clear All** sits by the map title. They stay available on both tabs once an army is selected.
-5. The battlefield is always under the sheet panel.
+3. The title bar then has **Header** and **Deploy**, the placed count, an **i** tip for deploy, **Load New Turn**, **Load Battle Field and Results**, **Save SIM**, and **Load SIM**. The army choice sits on the header sheet.
+4. **Hide** / **Show**, **Fed Range** / **All Range**, **March**, **Tips**, and **Set-up** / **Battle field** sit on the map. **Clear All** sits by the map title. They stay available on both tabs once an army is selected.
+5. The battlefield is always under the sheet panel. A bar under the map shows the status line, **Signed in as Local**, and **Admin**.
 
 ### Sheet header
 
@@ -147,7 +144,7 @@ Label alignment, which should be kept:
 
 ### Deploy
 
-The palette lists unplaced federations for the selected army, ordered by id. Buttons above the map title control every own chip. Loading a turn selects **Ty**, so chips show the troop code.
+The palette lists unplaced federations for the selected army, ordered by id. Buttons on the map heading control every own chip. Loading a turn selects **Ty**, so chips show the troop code.
 
 | Group | Buttons |
 | --- | --- |
@@ -163,18 +160,19 @@ The palette lists unplaced federations for the selected army, ordered by id. But
 
 **BG**, **Start**, **Ord**, **Add**, **Form**, **ACond**, **AOrd**, **AAdd**, and **AForm** edit that field. A left click on an empty own federation asks for a value. Saving a valid code opens the same choices as a federation that already has a value, plus **Keep entered value**. **Keep entered value** stores it on that federation only. Cancel discards it. A right click clears a value. A left click on a federation that already has a value offers **Paint same value** (later clicks fill empty federations until another action), **Paint value to all** (every empty federation), **Paint value to all** of that troop type, or **Change value**. **BG** does not offer those three paint actions. It offers **Change value**, **Paint next increment** (each later click on an empty federation writes one more than the last), **Paint next increment to all**, and **Paint next increment to all** of that troop type. Those two write a unique sequence: the selected federation keeps its number, later federation numbers get the next values, then earlier ones continue the sequence. Battalion group accepts 0–110. Start attack accepts 0–25. Orders, additional orders, formations, and conditions must match the rules catalog. Formation also accepts `Co`, `Li`, `Sk`, and `Sq`.
 
-**Ty** and **XY** are the setup views: drag a chip onto the setup zone, or select one and click the zone. The SIM sheet Fed No column is fixed at 1–110. A placement uses the lowest empty number, and never goes past the army’s federation maximum. BG is then set to that federation’s number from the turn, which is not the SIM sheet Fed No. Before a federation is placed, BG is empty. Placing writes that cell as the order-row start coordinate and fills the X/Y box for that chip. Removing it clears the whole record for that Fed No, so the number can be used again. Moving a federation that is already on the board keeps its Fed No. The next map click still places the next unplaced federation. **D1**, **D2**, **AD1**, and **AD2** set that destination anywhere on the battlefield, including outside the setup zone. An unplaced federation can still be placed from the tray in any mode. A federation that is already on the board moves only while a coordinate button is selected. The next battlefield click sets the same destination for the next federation. Several own chips may share one coordinate; they split that cell. A start placement is still one federation per cell, and only inside the setup zone.
+**Ty** and **XY** are the setup views: drag a chip onto the setup zone, or select one and click the zone. The SIM sheet Fed No column is fixed at 1–110. A placement uses the lowest empty number, and never goes past the army’s federation maximum. BG is then set to that federation’s number from the turn, which is not the SIM sheet Fed No. Before a federation is placed, BG is empty. Placing writes that cell as the order-row start coordinate and fills the X/Y box for that chip. Removing it clears the whole record for that Fed No, so the number can be used again. Moving a federation that is already on the board keeps its Fed No. After a click on a placed federation, the next map click moves that federation when **XY** is selected, or sets the active destination when **D1**, **D2**, **AD1**, or **AD2** is selected. The next map click still places the next unplaced federation when one is armed. **D1**, **D2**, **AD1**, and **AD2** set that destination anywhere on the battlefield, including outside the setup zone. An unplaced federation can still be placed from the tray in any mode. A federation that is already on the board moves only while a coordinate button is selected. The next battlefield click sets the same destination for the next federation. Several own chips may share one coordinate; they split that cell. A start placement is still one federation per cell, and only inside the setup zone.
 
-- Drag a chip onto the setup zone, or click a chip and then click the map. After a click-place, the next higher unplaced id is armed. Clicking a chip on the map selects that federation. Double-click a placed chip, or drag it back to the palette, to return it. Right-click a placed chip opens its field menu.
+- Drag a chip onto the setup zone, or click a chip and then click the map. After a click-place, the next higher unplaced id is armed. Clicking a chip on the map selects that federation. Double-click a placed chip, or drag it back to the palette, to return it. Right-click a placed chip opens its settings menu: the chip modes, and **Remove federation from board** or **Remove federation from current Destination x/y**.
 - Click an unplaced federation, then Shift-click another, to select every unplaced id between them, low id to high id. The first click does not need Shift. Each selected tray chip has a 2px white border and a 3px white inset. The status line reads `N units selected, click the beginning of the area, then shift-click the other corner to deploy.` A click that is not a Shift-click on another unplaced federation clears the range and selects that federation. Shift-drag is ignored.
 - With a range selected, the next click inside the setup zone marks the start. Holding Shift draws a 3px white border on the outside edges of the rectangle from that start to the cell under the pointer. Shift-click the other corner to fill that rectangle from the top-left to the bottom-right, row by row, in federation id order. Occupied cells, enemy cells, fortress walls, and a fortress that already holds a federation are skipped. A click without Shift places only the first federation of the range at that cell and clears the range. A click outside the setup zone clears the range. Both corners must be inside the setup zone. When the range is fully placed, the selection is cleared and nothing stays armed. Federations that did not fit stay selected, and the status line counts those still selected.
+- Click a placed own federation, then Shift-click the other corner, to select every own federation in that box. The status line reads `Shift-click the other corner to select the federations in the box.` Selected map chips keep the white range border. The next click marks a destination start. Shift-click the other corner to move the group into that rectangle, in map order, using **XY** or the active destination. A click without Shift moves only the first selected federation. Right-click a chip in a map selection of more than one opens **Settings for all selected feds**, then asks for one value for the group.
 - The next federation to place, when no range is selected, has that same thick white border in the tray. The federation last placed on the map has a 3px red border (`#ff1744`). A selected range keeps the white border on every selected tray chip.
 - Shift-click does not select the height digits or other sheet text. The palette, the map, and the chips ignore text selection, and a Shift mousedown clears any selection.
 - **Clear All** asks, then returns every own federation to the tray and clears each federation row’s order data (battalion group, primary and alternative order fields, formations, and destinations).
 - The caption by the Header and Deploy tabs shows `Placed n/m (x available feds)`. `n` is the number placed. `m` is `Deployment area A/B, N Federations (Maximum)`. `x` is the selected army’s federation count, the total available to deploy.
 - One federation per deployment coordinate. A drop on an occupied friendly cell swaps. An enemy cell rejects the drop. A new placement past the maximum is rejected. A closed fortress (a `$` wall that encloses an interior) may hold one federation in the courtyard. A wall square is rejected: `Drop rejected: a federation cannot be placed on a fortress wall.` A second federation inside is rejected: `Drop rejected: the fortress already holds a federation.`
 - Chips are red or blue by army, and tinted by troop family. Family comes from `army-tables.json`: battalion numbers 41–45 artillery, 21–39 cavalry, anything else infantry.
-- **Hide** hides chips on the map. The cells stay. **Fed Range** draws the SIM firing range of the federation under the pointer, red for army A and blue for army B, counting each diagonal step as one square. **All Range** draws every deployed federation. The outer edge of each army’s ranges together is a thicker line. Hovering one federation in All Range also draws that federation’s own range as a thick, lighter line of the same colour. **Tips** shows or hides the hover card. The card lists that federation’s chip fields, plus men and morale. It starts on. The card stays open while the pointer is on it, and it scrolls when the list is taller than the screen.
+- **Hide** hides chips on the map. The cells stay. The button then reads **Show**. **March** draws amber squares the federation under the pointer can reach this bound. Each clear square costs 2 movement points. Woods cost 4 for infantry and 8 for cavalry. A village costs 4 for infantry. An entrenchment costs 4 for infantry, 8 for cavalry, and 6 for artillery. Each height level climbed costs 1. Artillery cannot enter woods or a village. Cavalry cannot enter a village. A fortress wall is blocked. A river costs 25 and is not entered on a normal budget. A federation with movement points left can still enter one non-river square that costs more than it has left. A retreat order (13 or 34) uses 60 percent of the movement points. A fire, dig, or pontoon-building order (32, 33, 36, or 37) stays on its square. The battlefield has no roads. **Fed Range** draws the SIM firing range of the federation under the pointer, red for army A and blue for army B, counting each diagonal step as one square. Squares behind woods, a village, a fortress wall, or a hill that rises above the line of sight are grey. The near edge of those features can still be fired on. **All Range** draws every deployed federation. The outer edge of each army’s ranges together is a thicker line. Hovering one federation in All Range also draws that federation’s own range as a thick, lighter line of the same colour. **Tips** shows or hides the hover card. The card lists that federation’s chip fields, plus men and morale. It starts on. The card stays open while the pointer is on it, and it scrolls when the list is taller than the screen.
 - **Set-up** crops the grid to the selected setup rectangle plus one cell on each side and enlarges the cell from 33×22px to 49.5×33px. The button then reads **Battle field**, which restores the full map. It works on both tabs once an army is selected.
 - A sticky line under the map shows the selected federation’s order row: BG, XY, Start, Ord, Add, Form, D1, D2, Cond, AOrd, AAdd, AForm, AD1, AD2. With no selection it says `Selected federation: none`. An enemy chip, or an own federation with no order row, shows the id, troop code, and start.
 
@@ -202,11 +200,11 @@ Switching army reloads that side’s draft.
 
 ## Rules data
 
-`RulesService` loads both JSON files. The screen uses a small slice. The rest is source material for later work, not dead data and not enforced behaviour.
+`RulesService` loads both JSON files.
 
-- `app/src/app/data/army-tables.json` — nation names, aliases, and battalion stats from the army tables. Lookup is by nation or alias, then battalion number or short name. The UI uses those stats for chip colour, **EF**, **HC**, **RG**, **SP**, **TS**, the firing-range lines, and the hover card.
-- `app/src/app/data/sim-battle-rules.json` — section 7.2 of `Austerlitz Rules.pdf`. The UI reads `fortresses` only.
-- Unused blocks in that file: `orders`, `movement`, `longRangeCombat`, `handToHandCombat`, `morale`, `victory`, plus `battlefield.strategicPointsPerSide` (3) and `strategicPointsMinDistance` (5). The parser stores whatever strategic points the turn lists. It does not check the count or the spacing.
+- `app/src/app/data/army-tables.json` — nation names, aliases, and battalion stats from the army tables. Lookup is by nation or alias, then battalion number or short name. The UI uses those stats for chip colour, **EF**, **HC**, **RG**, **SP**, **TS**, allowed formations, the firing-range lines, march reach, and the hover card.
+- `app/src/app/data/sim-battle-rules.json` — section 7.2 of `Austerlitz Rules.pdf`. The UI reads `fortresses`, `orders`, and `movement`. Order entry checks the catalog. Save SIM checks formations and pioneer orders. **March** uses the terrain costs, the height-climb cost, and the retreat percent.
+- Unused blocks in that file: `longRangeCombat`, `handToHandCombat`, `morale`, `victory`, plus `battlefield.strategicPointsPerSide` (3) and `strategicPointsMinDistance` (5). The parser stores whatever strategic points the turn lists. It does not check the count or the spacing. Movement blocks for bushes, pontoon bridges, and roads are unused: the battlefield has no roads, and those features are not on the sim map.
 
 ## Save and load
 
@@ -215,7 +213,7 @@ Two stores, both in the browser:
 - Draft: `localStorage` key `ausim.setup.{gameId}.{simNumber}.{army}`. Header, placements, fortress slots, and federation order rows. Saved on edit, place, and army change.
 - Workbook: `localStorage` key `ausim.simsheet.{fileName}`, plus a downloaded `.xlsx`.
 
-**Save SIM** is enabled whenever an army is selected. It does not wait until the placed count equals the maximum.
+**Save SIM** is enabled whenever an army is selected. It does not wait until the placed count equals the maximum. Before it writes the workbook, it lists any formation the battalion table does not allow, and any pioneer order (36–39) on a federation that is not a pioneer. The dialog shows at most eight problems, then `And N more.` **Go back** leaves the sheet unsaved. **Save anyway** continues.
 
 Save fills `app/public/SIM Sheet v0.6-Template.xlsx` (fetched as `/SIM Sheet v0.6-Template.xlsx`) by editing `xl/worksheets/sheet1.xml`. It does not build a blank workbook, so the template’s validation formulas stay.
 
@@ -229,17 +227,17 @@ Save fills `app/public/SIM Sheet v0.6-Template.xlsx` (fetched as `/SIM Sheet v0.
 
 The browser download is named `SIM Sheet v0.6-{State} Sim {N}.xlsx`. If that name already exists in `localStorage` or in `app/public/sim-sheets/`, the dialog offers **Overwrite** or **New version** (`_1`, `_2`, …). The copy stored on the server uses `{folder}_Setup.xlsx`.
 
-**Load SIM** looks for the same name pattern. One match loads it. Several matches open a chooser. None shows “File not found”. A saved browser copy wins over the public file. Loaded values replace the general, the process date, placements that belong to the selected army and sit in its setup zone, and the fortress slots.
+**Load SIM** looks for the same name pattern. One match loads it. Several matches open a chooser. None shows `File "{name}" not found.` with **Find file** and **Cancel**. A saved browser copy wins over the public file. Loaded values replace the general, the process date, placements that belong to the selected army and sit in its setup zone, and the fortress slots.
 
 ## Replay
 
-`/replay` is signed-in. **Load New Turn** accepts a `.txt` or `.pdf` results file (`Simulated battle No. N Initial Deployment`) or a setup. A PDF is converted and saved as a same-name `.txt` before it is loaded. A file that contains both asks which to open: **Sim Battle field**, **Sim Battle results**, or **Load Battle Field and Results**. A setup opens in the planner. A results file with more than one simulated battle asks which battle to replay. The replay has previous, play, next, and a round slider. A bar along the bottom has **Planner**, the signed-in name, **Admin** for an admin, and **Sign out** when login is required. Play stops when you leave the screen. Play advances one round per second and stops on the last round. The line shows the round (or **Initial deployment**), the morale letters and percents, and the winner when the file has one.
+`/replay` opens with sign-in off. **Load New Turn** accepts a `.txt` or `.pdf` results file (`Simulated battle No. N Initial Deployment`) or a setup. A PDF is converted and saved as a same-name `.txt` before it is loaded. A file that contains both asks which to open: **Sim Battle field**, **Sim Battle results**, or **Load Battle Field and Results**. A setup opens in the planner. A results file with more than one simulated battle asks which battle to replay. The replay has previous, play, next, and a round slider. A bar along the bottom has **Planner**, **Signed in as Local**, **Admin**, and **Sign out** when login is required. Play stops when you leave the screen. Play advances one round per second and stops on the last round. The line shows the round (or **Initial deployment**), the morale letters and percents, and the winner when the file has one.
 
 **Load Battle Field and Results** is also on the planner and replay load rows. The file you choose is the battle field setup turn. The short name is game, state letter, month, and year: `136F0109` is game 136, France, January 1809. The results are the next month's turn, `136F0209`. December rolls into January of the next year: `136F1209` then `136F0110`. The same name is read from the file text when the file name does not match. It looks for that code as `.txt` or `.pdf`, for example `124D0313.txt` or `124D0313.pdf`. A `.txt` is used when it contains the results. Otherwise the `.pdf` is converted and used. `npm start` and `npm run build` copy those files from `Austerlitz-Sim-Battle-Turns/battle-turns` and the repo root into `app/public/battle-turns` and `app/public/turn-files`, and the app reads them from there. The beta server also checks stored `{folder}_Battle.txt` for that month and sim. When neither file is there, a second load dialog asks you to choose it. The setup turn supplies the battlefield. The next turn supplies the results. The replay keeps that battlefield: heights, main terrain, strategic points, and feature marks. A woods, water, built-up, or special mark on a results round keeps the setup height, so a woods square on height 8 still reads `#8`.
 
-Chips are red or blue by army, and tinted by troop family the same way as the planner. **No**, **Ty**, **EF**, **Ord**, **Form**, and **TS** change the chip text. **No** is the federation id. **Ty** is the troop code. **EF** is effectiveness to one decimal, taken from the first round that prints it and kept for later rounds. **Ord** is the order number. **Form** prints Co for `k`, Li for `l`, Sk for `p`, square for `#`, and flight for `f`. Pioneers and artillery show Co. **TS** is the troop-spec codes from `army-tables.json`.
+Chips are red or blue by army, and tinted by troop family the same way as the planner. The replay starts on **No**. **No**, **Ty**, **EF**, **Ord**, **Form**, and **TS** change the chip text. **No** is the federation id. **Ty** is the troop code. **EF** is effectiveness to one decimal, taken from the first round that prints it and kept for later rounds. **Ord** is the order number. **Form** prints Co for `k`, Li for `l`, Sk for `p`, square for `#`, and flight for `f`. Pioneers and artillery show Co. **TS** is the troop-spec codes from `army-tables.json`.
 
-**Tips** turns the federation tooltip on and off. It starts on. Hovering a unit token shows a tooltip with the information held for that federation: federation number, type (troop code and type name when the battalion table has one), effectiveness, order, formation, troop spec, men, and army. Under that it lists the combat with this federation: `Firing on` the enemy federation numbers it shoots, `Fired upon by` the numbers shooting it, and `H2H with` the numbers in hand-to-hand. The hovered token has a gold ring. A federation it is firing on has a solid white ring and the tag Fired on. A federation firing on it has a dashed white ring and the tag Firing. A federation in hand-to-hand with it has a thick bright red ring when that federation is army A and a thick bright blue ring when it is army B, with the tag H2H. A federation in both keeps the hand-to-hand ring and lists every role on the tag and in the tooltip. One button toggles **Fed Combat** and **All Combat**. Fed Combat shows those rings only while the pointer is on one federation. All Combat shows the same rings and tags on every federation that is firing, being fired on, or in hand-to-hand for the current round. The tooltip also shows **Range**, the SIM firing range from the army table. **Range** draws that distance as a red line for army A and a blue line for army B, counting each diagonal step as one square. With Fed Combat the line is the federation under the pointer. With All Combat every federation that has a range is outlined. The outer edge of each army’s ranges together is a thicker line of that colour. Hovering one federation in All Combat also draws that federation’s own range as a thick, lighter line of the same colour.
+**Hide** hides chips on the map. The button then reads **Show**. **Tips** turns the federation tooltip on and off. It starts on. Hovering a unit token shows a tooltip with the information held for that federation: federation number, type (troop code and type name when the battalion table has one), effectiveness, order, formation, troop spec, men, and army. Under that it lists the combat with this federation: `Firing on` the enemy federation numbers it shoots, `Fired upon by` the numbers shooting it, and `H2H with` the numbers in hand-to-hand. The hovered token has a gold ring. A federation it is firing on has a solid white ring and the tag Fired on. A federation firing on it has a dashed white ring and the tag Firing. A federation in hand-to-hand with it has a thick bright red ring when that federation is army A and a thick bright blue ring when it is army B, with the tag H2H. A federation in both keeps the hand-to-hand ring and lists every role on the tag and in the tooltip. One button toggles **Fed Combat** and **All Combat**. Fed Combat shows those rings only while the pointer is on one federation. All Combat shows the same rings and tags on every federation that is firing, being fired on, or in hand-to-hand for the current round. The tooltip also shows **Range**, the SIM firing range from the army table. **Range** starts off. It draws that distance as a red line for army A and a blue line for army B, counting each diagonal step as one square. The solid line is the range from where the federation is on the current round. A dashed line of the same colour is the range from where that federation stood when the bound started, so the two can be compared once it has moved. Squares behind woods, a village, a fortress wall, or a hill that rises above the line of sight are grey on both. The near edge of those features can still be fired on. With Fed Combat the lines are the federation under the pointer. With All Combat every federation that has a range is outlined. The outer edge of each army’s ranges together is a thicker line of that colour, taken from where they are now. Hovering one federation in All Combat also draws that federation’s own current range as a thick, lighter line of the same colour. **March** draws amber squares for how far the federation under the pointer could march from where the bound started, using the same terrain costs as the deployment map. The replay map does not mark placed entrenchments, so those squares use the ordinary terrain cost. The chip on later rounds shows where it actually went. A fire, dig, or pontoon order draws no squares.
 
 Those links are the two three-character fields printed after the men count on each round’s federation listing. Initial deployment prints effectiveness (`8.0`) in that space, so that frame has no combat links. A field of `.` is empty. A leading `-` is fire at that enemy federation, including fire into an adjacent cell. A leading `=` or `>` is hand-to-hand with that enemy federation. A leading space and a number is hand-to-hand only when that enemy federation is on an adjacent cell; any other unsigned number is ignored, because a unit in flight often prints who it is fleeing. The number is the other army’s federation id. A federation that is no longer on the map is not highlighted. The same id in both fields is one link.
 
@@ -247,19 +245,19 @@ Terrain comes from a setup battlefield when one is available. **Load Battle Fiel
 
 ## Admin
 
-`/admin` is for an admin login. It lists stored beta battles: when, name, login, game, sim, army, and whether the turn parsed. **Turn** downloads the stored text. **Sheet** downloads the workbook after Save SIM, or shows Pending. **Open planner** returns to the planner. **Refresh** reloads the list. **Sign out** appears when login is required.
+`/admin` opens for the local session while sign-in is off. It lists stored beta battles: when, name, login, game, sim, army, and whether the turn parsed. **Turn** downloads the stored text. **Sheet** downloads the workbook after Save SIM, or shows Pending. **Open planner** returns to the planner. **Refresh** reloads the list. **Sign out** appears when login is required.
 
 ## Not done
 
 - There is no separate order form. Order values are entered from the chip buttons, loaded from the SIM sheet and the draft, and saved back. `app/src/app/models/battle.ts` has the row shape, and the rules JSON has the order catalog.
-- Movement, combat, morale, and victory tables are data only.
+- Combat, morale, and victory tables are data only. **March** draws reach from the movement table. It does not resolve a bound.
 - Setup rectangles are hardcoded in `app.ts`, not read from the rules JSON.
 - Turn text does not supply federation start coordinates.
-- Extra roles, password reset, and account management are not implemented (only `autest` and `auAdmin`).
+- Sign-in is switched off. The login screen is still in the app. The current server has no login, password reset, extra roles, or account management.
 
 ## Map files
 
-Sample turns live in the repo root, next to the SIM workbooks. Warsaw `124W0213.txt` has compact map rows and a large fortress. Denmark `124D0113.txt` has a blank line between rows and no fortress. Do not use the older “Initial Deployment” grid (`124W0313.txt` and similar): federation ids drawn on the map are not the setup battlefield.
+Sample turns live in the repo root, next to the SIM workbooks. Warsaw `124W0213.txt` has compact map rows and a large fortress. Denmark `124D0113.txt` has a blank line between rows and no fortress. More named turns, including PDFs, live in `Austerlitz-Sim-Battle-Turns/battle-turns`. Do not use the older “Initial Deployment” grid (`124W0313.txt` and similar): federation ids drawn on the map are not the setup battlefield.
 
 ## Where to edit
 
@@ -267,22 +265,33 @@ Sample turns live in the repo root, next to the SIM workbooks. Warsaw `124W0213.
 | --- | --- |
 | `app/src/app/app.html` | Title, tabs, header, fortress slots, palette, map |
 | `app/src/app/app.css` | Header grid, fortress alignment, cell size, borders |
-| `app/src/app/app.ts` | File load, placement, chip modes, zoom, entrenchments, height colours |
-| `app/src/app/replay.ts` | Replay map, round slider, setup terrain, unit hover |
+| `app/src/app/app.ts` | File load, placement, chip modes, zoom, entrenchments, height colours, march, firing sight |
+| `app/src/app/replay.ts` | Replay map, round slider, setup terrain, unit hover, combat, range, march |
 | `app/src/app/replay.html` | Replay header, map, unit tooltip, and the bar back to the planner |
-| `app/src/app/login.html` | Login, password, and name |
+| `app/src/app/login.html` | Login, password, and name. Unused while sign-in is off |
 | `app/src/app/admin.html` | Stored beta battles |
 | `app/src/app/replay.css` | Replay transport and hover borders |
+| `app/src/app/auth.guard.ts` | Route access. Sign-in off lets every route through as the local session |
+| `app/src/app/services/auth.service.ts` | `signInDisabled`, local session, leftover login calls |
 | `app/src/app/services/replay-parser.service.ts` | Results grids, rounds, morale, terrain marks, fire and hand-to-hand fields |
+| `app/src/app/services/replay-handoff.service.ts` | Setup and results text passed between planner and replay |
+| `app/src/app/services/pdf-turn.ts` | PDF turn to text, and the same-name `.txt` download |
 | `app/src/app/services/turn-archive-name.ts` | Stored folder and file names, nation and game identity |
 | `app/src/app/services/turn-parser.service.ts` | Battlefield, brief, fortress line, battalion groups |
-| `server/src/server.mjs` | Login, stored turns, setup lookup, SIM sheet copy |
+| `app/src/app/services/firing-sight.ts` | Squares hidden by woods, a village, a wall, or a hill |
+| `app/src/app/services/march-reach.ts` | Reachable squares from movement points and terrain cost |
+| `app/src/app/services/order-check.ts` | Formation and pioneer-order warnings before Save SIM |
+| `app/src/app/services/beta-data.service.ts` | Store a loaded turn, find a results file, look up setup terrain |
+| `server/src/server.mjs` | Local session, stored turns, setup lookup, SIM sheet copy, named turn files |
 | `app/src/app/models/turn.ts` | `ParsedTurn`, map, armies, fortress brief |
 | `app/src/app/models/battle.ts` | SIM header and unused order types |
+| `app/src/app/models/replay.ts` | Replay launch, frames, and units |
 | `app/src/app/services/excel-export.service.ts` | Template fill, download, workbook round-trip |
 | `app/src/app/services/draft.service.ts` | localStorage draft |
-| `app/src/app/services/rules.service.ts` | Nation, battalion, and fortress lookups |
+| `app/src/app/services/rules.service.ts` | Nation, battalion, fortress, order, and movement lookups |
 | `app/src/app/data/sim-battle-rules.json` | Section 7.2 extract |
 | `app/src/app/data/army-tables.json` | Battalion tables used for chip colour |
-| `app/scripts/copy-sim-sheets.mjs` | Copies root workbooks into `public/sim-sheets` before start and build |
+| `app/scripts/copy-sim-sheets.mjs` | Copies root workbooks and named turn files before start and build |
 | `app/public/SIM Sheet v0.6-Template.xlsx` | Workbook that Save fills |
+| `scripts/pack-windows.mjs` | Windows release folder |
+| `scripts/windows/Start AuSim.bat` | Windows launcher |

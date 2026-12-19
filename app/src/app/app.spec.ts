@@ -62,6 +62,35 @@ describe('App', () => {
     expect(app.chipText(unit!)).toBe('GR');
   });
 
+  it('warns before saving a formation or pioneer order the troop type cannot use', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      selectChipMode(mode: 'formation' | 'order'): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      confirmValueEntry(event: Event): void;
+      keepEnteredValue(): void;
+      downloadSimSheet(): Promise<void>;
+      valueEntry: { draft: string } | null;
+      orderWarning: string[] | null;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    const click = new MouseEvent('click');
+    app.selectChipMode('formation');
+    app.onPaletteUnitClick(click, 9);
+    expect(app.valueEntry).toBeTruthy();
+    app.valueEntry!.draft = '3';
+    app.confirmValueEntry(new Event('submit'));
+    app.keepEnteredValue();
+    await app.downloadSimSheet();
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent as string;
+    expect(text).toContain('cannot use skirmish');
+    expect(text).toContain('Save anyway');
+  });
+
   it('edits a start-attack value and paints it onto empty federations', async () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
@@ -1295,6 +1324,31 @@ describe('App', () => {
     tips.click();
     replayFixture.detectChanges();
     expect(replayFixture.nativeElement.querySelector('.unit-tip')).toBeTruthy();
+    const march = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'March',
+    ) as HTMLButtonElement;
+    march.click();
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('rect[stroke="#f9a825"]')).toBeTruthy();
+
+    const moved = replayView.frames
+      .slice(1)
+      .flatMap((frame, index) => frame.units.map((later) => ({ later, frameIndex: index + 1 })))
+      .find((item) => {
+        const start = replayView.frames[0]?.units.find((unit) => unit.id === item.later.id && unit.side === item.later.side);
+        return start && (start.x !== item.later.x || start.y !== item.later.y);
+      });
+    expect(moved).toBeTruthy();
+    const replaySteps = replayFixture.componentInstance as unknown as { step(delta: number): void };
+    replaySteps.step(moved!.frameIndex);
+    replayFixture.detectChanges();
+    replayView.hoverUnit(moved!.later, new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
+    const range = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Range',
+    ) as HTMLButtonElement;
+    range.click();
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('rect[stroke-dasharray="8 6"]')).toBeTruthy();
     const cells = replay.rows.flat();
     expect(new Set(cells.map((cell) => cell.height)).size).toBeGreaterThan(1);
     const marked = cells.find((cell) => cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$');
@@ -1377,6 +1431,7 @@ describe('App', () => {
     expect(labels).not.toContain('Sh');
     expect(labels).toContain('Fed Range');
     expect(labels).toContain('Tips');
+    expect(labels).toContain('March');
     expect(labels).toContain('Set-up');
 
     const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
@@ -1392,6 +1447,12 @@ describe('App', () => {
     expect(tip.textContent).toContain('6');
     const fedLine = fixture.nativeElement.querySelector('.range-overlay rect') as SVGRectElement;
     expect(fedLine).toBeTruthy();
+    const march = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'March',
+    ) as HTMLButtonElement;
+    march.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('rect[stroke="#f9a825"]')).toBeTruthy();
 
     const tips = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips') as HTMLButtonElement;
     tips.click();

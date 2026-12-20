@@ -170,16 +170,6 @@
   @if (!(parsedTurn && header)) {
     <div class="load-row">
       <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
-      <button type="button" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Battlefield Setup</button>
-      <button type="button" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Battlefield Replay</button>
-      <button
-        type="button"
-        class="mode-toggle"
-        [class.active]="help.on()"
-        [attr.aria-pressed]="help.on()"
-        title="Show or hide order help. Click a federation to see its order."
-        (click)="toggleHelp()"
-      >Help</button>
       @if (loading) {
         <span class="muted">Parsing...</span>
       }
@@ -234,8 +224,6 @@
           </div>
           <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
           <div class="bar-actions">
-            <button type="button" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Battlefield Setup</button>
-            <button type="button" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Battlefield Replay</button>
             @if (selectedArmy && parsedTurn?.armies.length) {
               <button type="button" class="paired-action" [disabled]="!canExport() || exporting" (click)="downloadSimSheet()">
                 {{ exporting ? 'Saving...' : 'Save SIM' }}
@@ -384,19 +372,11 @@
               <button
                 type="button"
                 class="mode-toggle"
-                [class.active]="rangeMode === 'all'"
-                [attr.aria-pressed]="rangeMode === 'all'"
-                [title]="rangeMode === 'fed' ? 'Firing range of the federation under the pointer. Click for every deployed federation.' : 'Firing range of every deployed federation. Click for the federation under the pointer.'"
-                (click)="toggleRangeMode()"
-              >{{ rangeMode === 'fed' ? 'Fed Range' : 'All Range' }}</button>
-              <button
-                type="button"
-                class="mode-toggle"
-                [class.active]="marchOn"
-                [attr.aria-pressed]="marchOn"
-                title="Show how far the federation under the pointer can march this bound. Woods, villages, water, walls, entrenchments, and uphill ground cost more movement."
-                (click)="toggleMarch()"
-              >March</button>
+                [class.active]="rangeOn"
+                [attr.aria-pressed]="rangeOn"
+                title="Show the maximum firing range of each army. Hover a federation for its firing range and march."
+                (click)="toggleRange()"
+              >RG</button>
               <button
                 type="button"
                 class="mode-toggle"
@@ -554,14 +534,17 @@
         }
       </div>
       <svg class="range-overlay" [attr.viewBox]="rangeViewBox()" aria-hidden="true">
-        @for (square of marchSquares(); track square.key) {
-          <rect [attr.x]="square.x" [attr.y]="square.y" [attr.width]="square.w" [attr.height]="square.h" fill="rgba(249, 168, 37, 0.35)" stroke="#f9a825" stroke-width="2" />
+        @for (border of rangeBorders(); track border.key) {
+          <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
+        }
+        @for (border of marchBorders(); track border.key) {
+          <path [attr.d]="border.d" fill="none" stroke="#f9a825" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square" />
+        }
+        @if (hoverMarch(); as march) {
+          <path [attr.d]="march" fill="none" stroke="#f9a825" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
         }
         @for (line of rangeLines(); track line.key) {
           <rect [attr.x]="line.x" [attr.y]="line.y" [attr.width]="line.w" [attr.height]="line.h" fill="none" [attr.stroke]="line.color" stroke-width="2" />
-        }
-        @for (border of rangeBorders(); track border.key) {
-          <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
         }
         @for (square of blockedRangeSquares(); track square.key) {
           <rect [attr.x]="square.x" [attr.y]="square.y" [attr.width]="square.w" [attr.height]="square.h" fill="rgba(40, 40, 40, 0.4)" />
@@ -585,14 +568,18 @@
         title="Show or hide order help. Click a federation to see its order."
         (click)="toggleHelp()"
       >Help</button>
-      <button
-        type="button"
-        class="paired-action"
-        [disabled]="!hasReplay()"
-        title="Open the battlefield replay"
-        (click)="openReplay()"
-      >Battlefield Replay</button>
-      <button type="button" class="paired-action" (click)="goToAdmin()">Admin</button>
+      <button type="button" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Battlefield Setup</button>
+      <button type="button" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Battlefield Replay</button>
+      @if (hasReplay()) {
+        <button
+          type="button"
+          title="Open the battlefield replay"
+          (click)="openReplay()"
+        >Battlefield Replay</button>
+        @if (replayFileName()) {
+          <span class="muted">{{ replayFileName() }}</span>
+        }
+      }
     </div>
   </div>
   @if (help.on()) {

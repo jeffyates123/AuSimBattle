@@ -3,9 +3,21 @@ export interface SightCell {
   y: number;
   height: number;
   blocks: boolean;
+  wall?: boolean;
 }
 
-export function blockedSquares(originX: number, originY: number, range: number, cells: SightCell[]): Array<{ x: number; y: number }> {
+export interface SightFriend {
+  x: number;
+  y: number;
+}
+
+export function blockedSquares(
+  originX: number,
+  originY: number,
+  range: number,
+  cells: SightCell[],
+  friends: SightFriend[] = [],
+): Array<{ x: number; y: number }> {
   if (range < 1) {
     return [];
   }
@@ -14,20 +26,26 @@ export function blockedSquares(originX: number, originY: number, range: number, 
   if (!origin) {
     return [];
   }
+  const friendKeys = new Set(friends.map((friend) => `${friend.x},${friend.y}`));
   const blocked: Array<{ x: number; y: number }> = [];
   for (const cell of cells) {
     const distance = Math.max(Math.abs(cell.x - originX), Math.abs(cell.y - originY));
     if (distance < 1 || distance > range) {
       continue;
     }
-    if (lineBlocked(origin, cell, byKey)) {
+    if (lineBlocked(origin, cell, byKey, friendKeys)) {
       blocked.push({ x: cell.x, y: cell.y });
     }
   }
   return blocked;
 }
 
-function lineBlocked(origin: SightCell, target: SightCell, byKey: Map<string, SightCell>): boolean {
+function lineBlocked(
+  origin: SightCell,
+  target: SightCell,
+  byKey: Map<string, SightCell>,
+  friendKeys: Set<string>,
+): boolean {
   const dx = Math.abs(target.x - origin.x);
   const dy = Math.abs(target.y - origin.y);
   const sx = origin.x < target.x ? 1 : -1;
@@ -59,6 +77,9 @@ function lineBlocked(origin: SightCell, target: SightCell, byKey: Map<string, Si
     const step = Math.max(Math.abs(x - origin.x), Math.abs(y - origin.y));
     const sight = origin.height + ((target.height - origin.height) * step) / total;
     if (between.height > sight) {
+      return true;
+    }
+    if (!target.wall && friendKeys.has(`${x},${y}`) && between.height >= origin.height) {
       return true;
     }
   }

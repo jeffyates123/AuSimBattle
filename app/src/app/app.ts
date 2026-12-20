@@ -22,7 +22,8 @@ import { ReplayParserService } from './services/replay-parser.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
 import { expectedResultsCode, expectedSetupCode, turnArchiveName } from './services/turn-archive-name';
-import { marchBudget, reachableSquares, type MarchTerrain } from './services/march-reach';
+import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } from './services/march-reach';
+import { outlineSquares } from './services/square-outline';
 import { orderWarnings } from './services/order-check';
 import { blockedSquares, type SightCell } from './services/firing-sight';
 import { HelpService } from './services/help.service';
@@ -119,8 +120,7 @@ export class App {
   protected warningMessage: string | null = null;
   protected sheetView: 'header' | 'deploy' = 'header';
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
-  protected rangeMode: 'fed' | 'all' = 'fed';
-  protected marchOn = false;
+  protected rangeOn = false;
   protected tipsOn = true;
   protected hoveredFed: { unit: FederationUnit; kind: 'own' | 'enemy' } | null = null;
   protected tipLeft = 0;
@@ -357,6 +357,10 @@ export class App {
 
   protected hasReplay(): boolean {
     return this.replayHandoff.hasResults();
+  }
+
+  protected replayFileName(): string {
+    return this.replayHandoff.resultsFileName;
   }
 
   protected async openReplay(): Promise<void> {
@@ -1172,10 +1176,6 @@ export class App {
     return !!this.selectedArmy && !!this.selectedArmySide && !!this.header;
   }
 
-  protected async goToAdmin(): Promise<void> {
-    await this.router.navigateByUrl('/admin');
-  }
-
   private turnFileKinds(text: string): { setup: boolean; results: boolean } {
     return {
       setup: /The Battle field/i.test(text),
@@ -1487,6 +1487,10 @@ export class App {
       return;
     }
     const hasDraft = this.storedDraftExists();
+    if (names.length === 1 && !hasDraft) {
+      await this.loadChosenSim(names[0]);
+      return;
+    }
     if (names.length === 0 && !hasDraft) {
       return;
     }
@@ -2012,12 +2016,8 @@ export class App {
     }
   }
 
-  protected toggleRangeMode(): void {
-    this.rangeMode = this.rangeMode === 'fed' ? 'all' : 'fed';
-  }
-
-  protected toggleMarch(): void {
-    this.marchOn = !this.marchOn;
+  protected toggleRange(): void {
+    this.rangeOn = !this.rangeOn;
   }
 
   protected toggleTips(): void {
@@ -2082,18 +2082,18 @@ export class App {
 
   protected rangeLines(): Array<{ key: string; x: number; y: number; w: number; h: number; color: string }> {
     const metrics = this.rangeMetrics();
-    if (!metrics) {
+    const hover = this.hoveredFed;
+    if (!this.rangeOn || !metrics || !hover) {
       return [];
     }
-    return this.rangeTargets().flatMap((target) => {
-      const box = this.rangeBox(target, metrics);
-      return box ? [{ key: target.key, ...box, color: this.rangeColor(target.kind) }] : [];
-    });
+    const target = this.rangeTargets().find((item) => item.key === `${hover.kind}-${hover.unit.id}`);
+    const box = target ? this.rangeBox(target, metrics) : null;
+    return box ? [{ key: target!.key, ...box, color: this.rangeColor(hover.kind) }] : [];
   }
 
   protected rangeBorders(): Array<{ key: string; d: string; color: string }> {
     const metrics = this.rangeMetrics();
-    if (!metrics) {
+    if (!this.rangeOn || !metrics) {
       return [];
     }
     const targets = this.rangeTargets();
@@ -2110,7 +2110,7 @@ export class App {
   protected hoverRange(): { x: number; y: number; w: number; h: number; color: string } | null {
     const hover = this.hoveredFed;
     const metrics = this.rangeMetrics();
-    if (this.rangeMode !== 'all' || !hover || !metrics) {
+    if (!this.rangeOn || !hover || !metrics) {
       return null;
     }
     const target = this.rangeTargets().find((item) => item.key === `${hover.kind}-${hover.unit.id}`);
@@ -2118,56 +2118,38 @@ export class App {
     return box ? { ...box, color: this.rangeColor(hover.kind, true) } : null;
   }
 
-  protected marchSquares(): Array<{ key: string; x: number; y: number; w: number; h: number }> {
-    if (!this.marchOn || !this.hoveredFed) {
-      return [];
-    }
-    const metrics = this.rangeMetrics();
+  protected marchBorders(): Array<{ key: string; d: string }> {
     const hover = this.hoveredFed;
-    const coord = hover.kind === 'own' ? this.displayedOwnCoordinate(hover.unit) : this.displayedEnemyCoordinate(hover.unit);
-    if (!metrics || !coord) {
+    const metrics = this.rangeMetrics();
+    if (!this.rangeOn || !hover || !metrics) {
       return [];
     }
-    const family = this.troopFamily(hover.unit, this.chipArmyName(hover.kind));
-    const movement = this.rules.getSimBattleStore().movement;
-    const row = hover.kind === 'own' ? this.orderRowFor(hover.unit.id) : this.enemyOrderRowFor(hover.unit.id);
-    const budget = marchBudget(
-      this.rules.getBattalionRuleByShortName(this.chipArmyName(hover.kind), hover.unit.troopCode)?.simMovement ?? null,
-      row?.primary.order ?? null,
-      movement.fleeingMovementPercentOfMpPerHalfRound,
-    );
-    const squares = reachableSquares(coord.x, coord.y, budget, family, this.marchTerrain(), {
-      clear: movement.baseMpCostByTerrain.clear,
-      forest_woods: movement.baseMpCostByTerrain.forest_woods,
-      villages: movement.baseMpCostByTerrain.villages,
-      entrenchments: movement.baseMpCostByTerrain.entrenchments,
-      river: movement.baseMpCostByTerrain.river,
-      fortress_walls: movement.baseMpCostByTerrain.fortress_walls,
-      altitudeRiseCostPerLevel: movement.altitudeRiseCostPerLevel,
-    });
-    return squares.flatMap((square) => {
-      if (square.x < metrics.minX || square.x > metrics.maxX || square.y < metrics.minY || square.y > metrics.maxY) {
-        return [];
-      }
-      return [{
-        key: `${square.x},${square.y}`,
-        x: metrics.axis + (square.x - metrics.minX) * metrics.cellW,
-        y: metrics.axis + (square.y - metrics.minY) * metrics.cellH,
-        w: metrics.cellW,
-        h: metrics.cellH,
-      }];
-    });
+    const covered = this.armyMarchSquares(hover.kind, metrics);
+    const outline = outlineSquares(covered, metrics);
+    return outline ? [{ key: hover.kind, d: outline }] : [];
+  }
+
+  protected hoverMarch(): string | null {
+    const hover = this.hoveredFed;
+    const metrics = this.rangeMetrics();
+    if (!this.rangeOn || !hover || !metrics) {
+      return null;
+    }
+    const outline = outlineSquares(this.unitMarchSquares(hover.unit, hover.kind, metrics), metrics);
+    return outline || null;
   }
 
   protected blockedRangeSquares(): Array<{ key: string; x: number; y: number; w: number; h: number }> {
     const metrics = this.rangeMetrics();
-    if (!metrics) {
+    const hover = this.hoveredFed;
+    if (!this.rangeOn || !metrics || !hover) {
       return [];
     }
     const sight = this.sightCells();
+    const friends = this.sightFriends(hover.kind);
     const squares: Array<{ key: string; x: number; y: number; w: number; h: number }> = [];
-    for (const target of this.rangeTargets()) {
-      for (const square of blockedSquares(target.x, target.y, target.range, sight)) {
+    for (const target of this.rangeTargets().filter((item) => item.key === `${hover.kind}-${hover.unit.id}`)) {
+      for (const square of blockedSquares(target.x, target.y, target.range, sight, friends)) {
         if (square.x < metrics.minX || square.x > metrics.maxX || square.y < metrics.minY || square.y > metrics.maxY) {
           continue;
         }
@@ -2183,6 +2165,14 @@ export class App {
     return squares;
   }
 
+  private sightFriends(kind: 'own' | 'enemy'): Array<{ x: number; y: number }> {
+    const units = kind === 'own' ? (this.selectedArmy?.units ?? []) : (this.enemyArmy?.units ?? []);
+    return units.flatMap((unit) => {
+      const coord = kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit);
+      return coord ? [{ x: coord.x, y: coord.y }] : [];
+    });
+  }
+
   private sightCells(): SightCell[] {
     const cells: SightCell[] = [];
     for (const row of this.rows) {
@@ -2192,6 +2182,7 @@ export class App {
           y: cell.y,
           height: cell.height === 0 ? 10 : cell.height,
           blocks: cell.feature === 'woods' || cell.feature === 'builtup' || cell.feature === 'special' || cell.feature === 'impassable',
+          wall: cell.feature === 'special' || cell.feature === 'impassable',
         });
       }
     }
@@ -2290,10 +2281,7 @@ export class App {
       }
       targets.push({ key: `${kind}-${unit.id}`, x: coord.x, y: coord.y, range, kind });
     };
-    if (this.rangeMode === 'fed') {
-      if (this.hoveredFed) {
-        add(this.hoveredFed.unit, this.hoveredFed.kind);
-      }
+    if (!this.rangeOn) {
       return targets;
     }
     for (const unit of this.selectedArmy?.units ?? []) {
@@ -2348,88 +2336,71 @@ export class App {
         }
       }
     }
-    if (!covered.size) {
-      return '';
+    return outlineSquares(covered, metrics);
+  }
+
+  private armyMarchSquares(
+    kind: 'own' | 'enemy',
+    metrics: { minX: number; maxX: number; minY: number; maxY: number },
+  ): Set<string> {
+    const covered = new Set<string>();
+    const units = kind === 'own' ? (this.selectedArmy?.units ?? []) : (this.enemyArmy?.units ?? []);
+    for (const unit of units) {
+      for (const key of this.unitMarchSquares(unit, kind, metrics)) {
+        covered.add(key);
+      }
     }
-    const outside = new Set<string>();
-    const stack: Array<[number, number]> = [];
-    const visit = (x: number, y: number): void => {
-      if (x < metrics.minX - 1 || y < metrics.minY - 1 || x > metrics.maxX + 1 || y > metrics.maxY + 1) {
-        return;
+    return covered;
+  }
+
+  private unitMarchSquares(
+    unit: FederationUnit,
+    kind: 'own' | 'enemy',
+    metrics: { minX: number; maxX: number; minY: number; maxY: number },
+  ): Set<string> {
+    const covered = new Set<string>();
+    const coord = kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit);
+    if (!coord) {
+      return covered;
+    }
+    covered.add(`${coord.x},${coord.y}`);
+    const family = this.troopFamily(unit, this.chipArmyName(kind));
+    const movement = this.rules.getSimBattleStore().movement;
+    const row = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
+    const budget = marchBudget(
+      this.rules.getBattalionRuleByShortName(this.chipArmyName(kind), unit.troopCode)?.simMovement ?? null,
+      row?.primary.order ?? null,
+      movement.fleeingMovementPercentOfMpPerHalfRound,
+    );
+    for (const square of reachableSquares(coord.x, coord.y, budget, family, this.marchTerrain(), this.marchCosts(movement))) {
+      if (square.x < metrics.minX || square.x > metrics.maxX || square.y < metrics.minY || square.y > metrics.maxY) {
+        continue;
       }
-      const key = `${x},${y}`;
-      if (outside.has(key) || covered.has(key)) {
-        return;
-      }
-      outside.add(key);
-      stack.push([x, y]);
+      covered.add(`${square.x},${square.y}`);
+    }
+    return covered;
+  }
+
+  private marchCosts(movement: {
+    baseMpCostByTerrain: {
+      clear: MarchCosts['clear'];
+      forest_woods: MarchCosts['forest_woods'];
+      villages: MarchCosts['villages'];
+      entrenchments: MarchCosts['entrenchments'];
+      river: MarchCosts['river'];
+      fortress_walls: MarchCosts['fortress_walls'];
     };
-    for (let x = metrics.minX - 1; x <= metrics.maxX + 1; x += 1) {
-      visit(x, metrics.minY - 1);
-      visit(x, metrics.maxY + 1);
-    }
-    for (let y = metrics.minY; y <= metrics.maxY; y += 1) {
-      visit(metrics.minX - 1, y);
-      visit(metrics.maxX + 1, y);
-    }
-    while (stack.length) {
-      const [x, y] = stack.pop()!;
-      visit(x - 1, y);
-      visit(x + 1, y);
-      visit(x, y - 1);
-      visit(x, y + 1);
-    }
-    const isOuter = (x: number, y: number): boolean =>
-      x < metrics.minX || y < metrics.minY || x > metrics.maxX || y > metrics.maxY || outside.has(`${x},${y}`);
-    const px = (x: number): number => metrics.axis + (x - metrics.minX) * metrics.cellW;
-    const py = (y: number): number => metrics.axis + (y - metrics.minY) * metrics.cellH;
-    const horizontal = new Map<number, Array<[number, number]>>();
-    const vertical = new Map<number, Array<[number, number]>>();
-    const addSpan = (bucket: Map<number, Array<[number, number]>>, fixed: number, start: number, end: number): void => {
-      const spans = bucket.get(fixed) ?? [];
-      spans.push([start, end]);
-      bucket.set(fixed, spans);
+    altitudeRiseCostPerLevel: number;
+  }): MarchCosts {
+    return {
+      clear: movement.baseMpCostByTerrain.clear,
+      forest_woods: movement.baseMpCostByTerrain.forest_woods,
+      villages: movement.baseMpCostByTerrain.villages,
+      entrenchments: movement.baseMpCostByTerrain.entrenchments,
+      river: movement.baseMpCostByTerrain.river,
+      fortress_walls: movement.baseMpCostByTerrain.fortress_walls,
+      altitudeRiseCostPerLevel: movement.altitudeRiseCostPerLevel,
     };
-    for (const key of covered) {
-      const [x, y] = key.split(',').map(Number);
-      if (isOuter(x, y - 1)) {
-        addSpan(horizontal, py(y), px(x), px(x + 1));
-      }
-      if (isOuter(x, y + 1)) {
-        addSpan(horizontal, py(y + 1), px(x), px(x + 1));
-      }
-      if (isOuter(x - 1, y)) {
-        addSpan(vertical, px(x), py(y), py(y + 1));
-      }
-      if (isOuter(x + 1, y)) {
-        addSpan(vertical, px(x + 1), py(y), py(y + 1));
-      }
-    }
-    const merge = (spans: Array<[number, number]>): Array<[number, number]> => {
-      spans.sort((left, right) => left[0] - right[0]);
-      const merged: Array<[number, number]> = [];
-      for (const [start, end] of spans) {
-        const last = merged.at(-1);
-        if (last && last[1] === start) {
-          last[1] = end;
-        } else {
-          merged.push([start, end]);
-        }
-      }
-      return merged;
-    };
-    const parts: string[] = [];
-    for (const [y, spans] of horizontal) {
-      for (const [x1, x2] of merge(spans)) {
-        parts.push(`M ${x1} ${y} L ${x2} ${y}`);
-      }
-    }
-    for (const [x, spans] of vertical) {
-      for (const [y1, y2] of merge(spans)) {
-        parts.push(`M ${x} ${y1} L ${x} ${y2}`);
-      }
-    }
-    return parts.join(' ');
   }
 
   protected isMapZoomed(): boolean {

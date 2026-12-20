@@ -572,11 +572,7 @@ describe('App', () => {
     const labels = Array.from(compiled.querySelectorAll('button')).map((button) => button.textContent?.trim() ?? '');
     expect(labels).toContain('Load Battlefield Setup');
     expect(labels).toContain('Load Battlefield Replay');
-    expect(labels).toContain('Battlefield Replay');
-    const replaySwitch = [...compiled.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
-    ) as HTMLButtonElement;
-    expect(replaySwitch.disabled).toBe(true);
+    expect(labels).not.toContain('Battlefield Replay');
   });
 
   it('keeps a second turn load from scanning every federation on every cell', async () => {
@@ -1293,7 +1289,8 @@ describe('App', () => {
     const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
     ) as HTMLButtonElement;
-    expect(replaySwitch.disabled).toBe(false);
+    expect(replaySwitch).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain('124D0213.txt');
     const handoff = TestBed.inject(ReplayHandoffService);
     expect(handoff.launch?.mainTerrain).toBe('B');
     expect(handoff.launch?.mapCells?.length).toBe(1800);
@@ -1311,7 +1308,8 @@ describe('App', () => {
     const setupSwitch = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Setup',
     ) as HTMLButtonElement;
-    expect(setupSwitch.disabled).toBe(false);
+    expect(setupSwitch).toBeTruthy();
+    expect(replayFixture.nativeElement.textContent).toContain('124D0113.txt');
     replayFixture.detectChanges();
     const tips = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
@@ -1332,12 +1330,13 @@ describe('App', () => {
     tips.click();
     replayFixture.detectChanges();
     expect(replayFixture.nativeElement.querySelector('.unit-tip')).toBeTruthy();
-    const march = [...replayFixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'March',
+    const replayRange = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'RG',
     ) as HTMLButtonElement;
-    march.click();
+    expect(replayRange).toBeTruthy();
+    replayRange.click();
     replayFixture.detectChanges();
-    expect(replayFixture.nativeElement.querySelector('rect[stroke="#f9a825"]')).toBeTruthy();
+    expect(replayFixture.nativeElement.querySelector('path[stroke="#f9a825"]')).toBeTruthy();
     expect(replayFixture.nativeElement.querySelector('.order-help')).toBeNull();
     const help = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Help',
@@ -1368,9 +1367,11 @@ describe('App', () => {
     replayFixture.detectChanges();
     replayView.hoverUnit(moved!.later, new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
     const range = [...replayFixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Range',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'RG',
     ) as HTMLButtonElement;
-    range.click();
+    if (!range.classList.contains('active')) {
+      range.click();
+    }
     replayFixture.detectChanges();
     expect(replayFixture.nativeElement.querySelector('rect[stroke-dasharray="8 6"]')).toBeTruthy();
     const cells = replay.rows.flat();
@@ -1396,8 +1397,8 @@ describe('App', () => {
     expect(app.hasReplay()).toBe(false);
     const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
-    ) as HTMLButtonElement;
-    expect(replaySwitch.disabled).toBe(true);
+    );
+    expect(replaySwitch).toBeUndefined();
   });
 
   it('loads the previous month setup when a replay is opened', async () => {
@@ -1420,7 +1421,8 @@ describe('App', () => {
     const setupSwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Setup',
     ) as HTMLButtonElement;
-    expect(setupSwitch.disabled).toBe(false);
+    expect(setupSwitch).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain('124D0113.txt');
   });
 
   it('hides federation chips so the battlefield terrain shows', async () => {
@@ -1468,9 +1470,9 @@ describe('App', () => {
       onPaletteUnitClick(event: MouseEvent, unitId: number): void;
       onCellClick(event: MouseEvent, x: number, y: number): void;
       hoverFed(unit: { id: number; troopCode: string }, kind: 'own' | 'enemy', event: MouseEvent): void;
-      toggleRangeMode(): void;
+      toggleRange(): void;
       selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
-      rangeMode: 'fed' | 'all';
+      rangeOn: boolean;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([body], '124D0113.txt', { type: 'text/plain' });
@@ -1480,9 +1482,10 @@ describe('App', () => {
     const labels = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
     expect(labels).toContain('Ty');
     expect(labels).not.toContain('Sh');
-    expect(labels).toContain('Fed Range');
+    expect(labels).toContain('RG');
     expect(labels).toContain('Tips');
-    expect(labels).toContain('March');
+    expect(labels).not.toContain('Fd Range');
+    expect(labels).not.toContain('March');
     expect(labels).toContain('Help');
     expect(labels).toContain('Set-up');
 
@@ -1497,26 +1500,21 @@ describe('App', () => {
     expect(tip.textContent).toContain('GR');
     expect(tip.textContent).toContain('Range');
     expect(tip.textContent).toContain('6');
+    expect(fixture.nativeElement.querySelector('.range-overlay path')).toBeNull();
+    const range = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'RG') as HTMLButtonElement;
+    range.click();
+    fixture.detectChanges();
+    expect(app.rangeOn).toBe(true);
+    expect(fixture.nativeElement.querySelector('.range-overlay path')).toBeTruthy();
     const fedLine = fixture.nativeElement.querySelector('.range-overlay rect') as SVGRectElement;
     expect(fedLine).toBeTruthy();
-    const march = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'March',
-    ) as HTMLButtonElement;
-    march.click();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('rect[stroke="#f9a825"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('path[stroke="#f9a825"]')).toBeTruthy();
 
     const tips = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips') as HTMLButtonElement;
     tips.click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.unit-tip')).toBeNull();
     expect(fixture.nativeElement.querySelector('.range-overlay rect')).toBeTruthy();
-
-    const range = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Fed Range') as HTMLButtonElement;
-    range.click();
-    fixture.detectChanges();
-    expect(app.rangeMode).toBe('all');
-    expect(fixture.nativeElement.querySelector('button.mode-toggle')?.textContent?.trim()).toBe('All Range');
     const setup = [...fixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Set-up',
     ) as HTMLButtonElement;

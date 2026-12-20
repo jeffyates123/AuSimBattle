@@ -91,13 +91,6 @@
   gap: 8px;
 }
 
-.bar-actions > button:first-child {
-  box-sizing: border-box;
-  width: 124px;
-  white-space: nowrap;
-  text-align: center;
-}
-
 .session-bar {
   position: fixed;
   right: 0;
@@ -415,17 +408,11 @@ input[type='date'] {
 }
 
 .map-view-modes {
-  display: flex;
-  gap: 2px;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: repeat(3, 72px);
+  grid-auto-rows: 21px;
+  gap: 2px 4px;
   align-self: start;
-}
-
-.map-view-modes button.mode-toggle,
-.map-view-modes button.field-toggle {
-  width: auto;
-  padding: 2px 6px;
-  white-space: nowrap;
 }
 
 .map-view-modes button.mode-toggle.active {
@@ -476,10 +463,12 @@ input[type='date'] {
 
 .map-view-modes button {
   box-sizing: border-box;
-  width: 48px;
-  padding: 2px 0;
+  width: 100%;
+  height: 21px;
+  padding: 0;
   color: #9eb0c8;
   background: #0f1a28;
+  white-space: nowrap;
 }
 
 .map-view-modes button.active {

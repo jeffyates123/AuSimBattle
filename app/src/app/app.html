@@ -1,4 +1,4 @@
-<main class="app-shell" [class.zoomed]="isMapZoomed()" [style.--cols]="visibleColumns().length">
+<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.help-open]="help.on()" [style.--cols]="visibleColumns().length">
   @if (missingSimWarning) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="File not found">
@@ -152,17 +152,6 @@
       </div>
     </div>
   }
-  @if (fileKindChoice) {
-    <div class="warning-backdrop">
-      <div class="warning-dialog" role="dialog" aria-label="Choose what to load">
-        <p>This file has both a new Sim Battle field and Sim Battle results which do you want to load?</p>
-        <button type="button" class="sim-choice" (click)="chooseBattleField()">Sim Battle field</button>
-        <button type="button" class="sim-choice" (click)="chooseBattleResults()">Sim Battle results</button>
-        <button type="button" class="sim-choice" (click)="chooseFieldAndResults()">Load Battle Field and Results</button>
-        <button type="button" (click)="cancelFileKindChoice()">Cancel</button>
-      </div>
-    </div>
-  }
   @if (clearAllPrompt) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="Clear all federations">
@@ -174,24 +163,23 @@
       </div>
     </div>
   }
-  @if (resultsPrompt) {
-    <div class="warning-backdrop">
-      <div class="warning-dialog" role="dialog" aria-label="Load results turn">
-        <p>{{ resultsPrompt }}</p>
-        <button type="button" (click)="resultsFile.click()">Choose results turn</button>
-        <button type="button" (click)="cancelResultsPrompt()">Cancel</button>
-      </div>
-    </div>
-  }
   <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
-  <input #resultsFile id="resultsFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onPairedResultsSelected($event)" hidden />
+  <input #replayFile id="replayFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onReplayFileSelected($event)" hidden />
   <input #simFile id="simFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="onSimFileSelected($event)" hidden />
 
   @if (!(parsedTurn && header)) {
     <div class="load-row">
       <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
-      <button type="button" title="Choose a file with a sim setup or a sim result." (click)="queueTurnLoad(turnFile)">Load New Turn</button>
-      <button type="button" title="Choose the battle field setup turn. The next month's turn supplies the results." (click)="queueFieldAndResultsLoad(turnFile)">Load Battle Field and Results</button>
+      <button type="button" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Battlefield Setup</button>
+      <button type="button" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Battlefield Replay</button>
+      <button
+        type="button"
+        class="mode-toggle"
+        [class.active]="help.on()"
+        [attr.aria-pressed]="help.on()"
+        title="Show or hide order help. Click a federation to see its order."
+        (click)="toggleHelp()"
+      >Help</button>
       @if (loading) {
         <span class="muted">Parsing...</span>
       }
@@ -246,8 +234,8 @@
           </div>
           <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
           <div class="bar-actions">
-            <button type="button" title="Choose a file with a sim setup or a sim result." (click)="queueTurnLoad(turnFile)">Load New Turn</button>
-            <button type="button" title="Choose the battle field setup turn. The next month's turn supplies the results." (click)="queueFieldAndResultsLoad(turnFile)">Load Battle Field and Results</button>
+            <button type="button" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Battlefield Setup</button>
+            <button type="button" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Battlefield Replay</button>
             @if (selectedArmy && parsedTurn?.armies.length) {
               <button type="button" class="paired-action" [disabled]="!canExport() || exporting" (click)="downloadSimSheet()">
                 {{ exporting ? 'Saving...' : 'Save SIM' }}
@@ -419,6 +407,14 @@
               >Tips</button>
               <button
                 type="button"
+                class="mode-toggle"
+                [class.active]="help.on()"
+                [attr.aria-pressed]="help.on()"
+                title="Show or hide order help. Click a federation to see its order."
+                (click)="toggleHelp()"
+              >Help</button>
+              <button
+                type="button"
                 class="field-toggle"
                 [class.active]="isMapZoomed()"
                 [title]="isMapZoomed() ? 'Show the whole battle field' : 'Crop the map to the set-up area'"
@@ -581,13 +577,25 @@
   <div class="session-bar">
     <span class="status-line">{{ statusMessage }}</span>
     <div class="session-identity">
-      <span class="muted">Signed in as {{ sessionUser()?.displayName || sessionUser()?.username }}</span>
-      @if (isAdminUser()) {
-        <button type="button" class="paired-action" (click)="goToAdmin()">Admin</button>
-      }
-      @if (canSignOut()) {
-        <button type="button" class="paired-action" (click)="signOut()">Sign out</button>
-      }
+      <button
+        type="button"
+        class="mode-toggle"
+        [class.active]="help.on()"
+        [attr.aria-pressed]="help.on()"
+        title="Show or hide order help. Click a federation to see its order."
+        (click)="toggleHelp()"
+      >Help</button>
+      <button
+        type="button"
+        class="paired-action"
+        [disabled]="!hasReplay()"
+        title="Open the battlefield replay"
+        (click)="openReplay()"
+      >Battlefield Replay</button>
+      <button type="button" class="paired-action" (click)="goToAdmin()">Admin</button>
     </div>
   </div>
+  @if (help.on()) {
+    <app-order-help-panel [view]="helpView()" />
+  }
 </main>

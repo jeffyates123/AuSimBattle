@@ -50,30 +50,19 @@ export class BetaDataService {
   }
 
   async findTurnFile(code: string, sim: number | null): Promise<{ fileName: string; turnText: string } | null> {
-    const served = await this.readServedTurn(code);
+    const served = await this.readServedTurn(code, 'results');
     if (served) {
       return served;
     }
-    const params = new URLSearchParams({ code });
-    if (sim !== null) {
-      params.set('sim', String(sim));
+    return this.readApiTurn(code, sim, 'results');
+  }
+
+  async findSetupFile(code: string, sim: number | null = null): Promise<{ fileName: string; turnText: string } | null> {
+    const served = await this.readServedTurn(code, 'setup');
+    if (served) {
+      return served;
     }
-    const response = await this.request(`/api/turn-file?${params}`, { method: 'GET' });
-    if (!response?.ok) {
-      return null;
-    }
-    try {
-      const body = (await response.json()) as { fileName?: string; turnText?: string; pdfBase64?: string };
-      if (body.turnText) {
-        return { fileName: body.fileName || `${code}.txt`, turnText: body.turnText };
-      }
-      if (!body.pdfBase64) {
-        return null;
-      }
-      return this.readPdfBytes(body.fileName || `${code}.pdf`, body.pdfBase64);
-    } catch {
-      return null;
-    }
+    return this.readApiTurn(code, sim, 'setup');
   }
 
   async findSetupTurn(gameNo: string, letter: string, sim: number): Promise<string | null> {
@@ -132,17 +121,49 @@ export class BetaDataService {
     return `/api/admin/battles/${encodeURIComponent(id)}/sheet`;
   }
 
-  private async readServedTurn(code: string): Promise<{ fileName: string; turnText: string } | null> {
+  private async readApiTurn(
+    code: string,
+    sim: number | null,
+    kind: 'results' | 'setup',
+  ): Promise<{ fileName: string; turnText: string } | null> {
+    const params = new URLSearchParams({ code, kind });
+    if (sim !== null) {
+      params.set('sim', String(sim));
+    }
+    const response = await this.request(`/api/turn-file?${params}`, { method: 'GET' });
+    if (!response?.ok) {
+      return null;
+    }
+    try {
+      const body = (await response.json()) as { fileName?: string; turnText?: string; pdfBase64?: string };
+      const loaded = body.turnText
+        ? { fileName: body.fileName || `${code}.txt`, turnText: body.turnText }
+        : body.pdfBase64
+          ? await this.readPdfBytes(body.fileName || `${code}.pdf`, body.pdfBase64)
+          : null;
+      return loaded && this.turnMatchesKind(loaded.turnText, kind) ? loaded : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async readServedTurn(code: string, kind: 'results' | 'setup'): Promise<{ fileName: string; turnText: string } | null> {
     const names = [`${code}.txt`, `${code}.TXT`, `${code}.pdf`, `${code}.PDF`];
     for (const root of ['/battle-turns/', '/turn-files/']) {
       for (const name of names) {
         const loaded = await this.readServedFile(`${root}${name}`, name);
-        if (loaded && /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(loaded.turnText)) {
+        if (loaded && this.turnMatchesKind(loaded.turnText, kind)) {
           return loaded;
         }
       }
     }
     return null;
+  }
+
+  private turnMatchesKind(text: string, kind: 'results' | 'setup'): boolean {
+    return kind === 'results'
+      ? /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text)
+      : /The Battle field/i.test(text);
   }
 
   private async readServedFile(url: string, fileName: string): Promise<{ fileName: string; turnText: string } | null> {

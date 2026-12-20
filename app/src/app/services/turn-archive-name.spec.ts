@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expectedResultsCode, nextTurnShortCode, turnArchiveFolder, turnArchiveName, turnNationGame, turnShortCode } from './turn-archive-name';
+import { expectedResultsCode, expectedSetupCode, nextTurnShortCode, previousTurnShortCode, turnArchiveFolder, turnArchiveName, turnNationGame, turnShortCode } from './turn-archive-name';
 
 describe('turnArchiveName', () => {
   it('names a setup from the game, state letter, month, and sim', () => {
@@ -27,6 +27,9 @@ describe('turnArchiveName', () => {
     expect(turnShortCode(text)).toBe('124D0113');
     expect(expectedResultsCode('124D0113.txt', text)).toBe('124D0213');
     expect(expectedResultsCode('notes.txt', text)).toBe('124D0213');
+    expect(previousTurnShortCode('136F0209')).toBe('136F0109');
+    expect(previousTurnShortCode('136F0110')).toBe('136F1209');
+    expect(expectedSetupCode('124D0213.txt', text)).toBe('124D0113');
   });
 
   it('keeps the original name when the state letter line is missing', () => {

@@ -1,12 +1,16 @@
-<main class="admin-shell">
+<main class="admin-shell" [class.help-open]="help.on()">
   <header class="admin-head">
     <h1>Beta Battles</h1>
     <div class="actions">
       <button type="button" (click)="openPlanner()">Open planner</button>
       <button type="button" (click)="refresh()">Refresh</button>
-      @if (canSignOut()) {
-        <button type="button" (click)="logout()">Sign out</button>
-      }
+      <button
+        type="button"
+        [class.active]="help.on()"
+        [attr.aria-pressed]="help.on()"
+        title="Show or hide order help. Click a federation to see its order."
+        (click)="toggleHelp()"
+      >Help</button>
     </div>
   </header>
 
@@ -22,7 +26,7 @@
         <tr>
           <th>When</th>
           <th>Name</th>
-          <th>Login</th>
+          <th>Account</th>
           <th>Game</th>
           <th>Sim</th>
           <th>Army</th>
@@ -53,5 +57,8 @@
         }
       </tbody>
     </table>
+  }
+  @if (help.on()) {
+    <app-order-help-panel emptyText="Open the planner or replay, turn Help on, then click a federation to see its order." />
   }
 </main>

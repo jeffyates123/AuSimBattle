@@ -26,6 +26,18 @@
   padding: 12px 12px 64px;
 }
 
+.app-shell.help-open {
+  width: 100%;
+  max-width: 100vw;
+  padding-right: 348px;
+  overflow-x: auto;
+}
+
+.mode-toggle.active {
+  background: #c9a227;
+  color: #1b1404;
+}
+
 .load-row {
   display: flex;
   align-items: center;

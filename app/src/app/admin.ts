@@ -2,11 +2,12 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component } from '@angular/core';
 import { Router } from '@angular/router';
 import { BetaDataService, BattleSummary } from './services/beta-data.service';
-import { AuthService, signInDisabled } from './services/auth.service';
+import { HelpService } from './services/help.service';
+import { OrderHelpPanelComponent } from './order-help-panel';
 
 @Component({
   selector: 'app-admin',
-  imports: [CommonModule],
+  imports: [CommonModule, OrderHelpPanelComponent],
   templateUrl: './admin.html',
   styleUrl: './admin.css',
 })
@@ -17,9 +18,9 @@ export class AdminComponent {
 
   constructor(
     private readonly betaData: BetaDataService,
-    private readonly auth: AuthService,
     private readonly router: Router,
     private readonly changeDetector: ChangeDetectorRef,
+    protected readonly help: HelpService,
   ) {
     void this.refresh();
   }
@@ -58,16 +59,12 @@ export class AdminComponent {
     return new Date(value).toLocaleString();
   }
 
-  protected async logout(): Promise<void> {
-    await this.auth.logout();
-    await this.router.navigateByUrl('/login');
-  }
-
-  protected canSignOut(): boolean {
-    return !signInDisabled;
-  }
-
   protected async openPlanner(): Promise<void> {
     await this.router.navigateByUrl('/planner');
+  }
+
+  protected toggleHelp(): void {
+    this.help.toggle();
+    this.changeDetector.markForCheck();
   }
 }

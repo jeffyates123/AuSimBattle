@@ -570,8 +570,13 @@ describe('App', () => {
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
     const labels = Array.from(compiled.querySelectorAll('button')).map((button) => button.textContent?.trim() ?? '');
-    expect(labels).toContain('Load New Turn');
-    expect(labels).not.toContain('Replay Battle');
+    expect(labels).toContain('Load Battlefield Setup');
+    expect(labels).toContain('Load Battlefield Replay');
+    expect(labels).toContain('Battlefield Replay');
+    const replaySwitch = [...compiled.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
+    ) as HTMLButtonElement;
+    expect(replaySwitch.disabled).toBe(true);
   });
 
   it('keeps a second turn load from scanning every federation on every cell', async () => {
@@ -1272,20 +1277,23 @@ describe('App', () => {
   it('pairs the next month results with the battle field terrain', async () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
-      queueFieldAndResultsLoad(input: HTMLInputElement): void;
       onTurnFileSelected(event: Event): Promise<void>;
-      resultsPrompt: string | null;
+      hasReplay(): boolean;
     };
     const beta = TestBed.inject(BetaDataService);
     const results = readFileSync(resolve(process.cwd(), '../Austerlitz-Sim-Battle-Turns/battle-turns/124D0213.txt'), 'utf8');
     const findTurn = vi.spyOn(beta, 'findTurnFile').mockResolvedValue({ fileName: '124D0213.txt', turnText: results });
-    const input = fixture.nativeElement.querySelector('#turnFile') as HTMLInputElement;
-    app.queueFieldAndResultsLoad(input);
     const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([setup], '124D0113.txt', { type: 'text/plain' });
     await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    fixture.detectChanges();
 
     expect(findTurn).toHaveBeenCalledWith('124D0213', 196);
+    expect(app.hasReplay()).toBe(true);
+    const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
+    ) as HTMLButtonElement;
+    expect(replaySwitch.disabled).toBe(false);
     const handoff = TestBed.inject(ReplayHandoffService);
     expect(handoff.launch?.mainTerrain).toBe('B');
     expect(handoff.launch?.mapCells?.length).toBe(1800);
@@ -1300,10 +1308,10 @@ describe('App', () => {
     };
     expect(replay.battle?.battleNo).toBe(196);
     replayFixture.detectChanges();
-    const planner = [...replayFixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Planner',
-    );
-    expect(planner).toBeTruthy();
+    const setupSwitch = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Setup',
+    ) as HTMLButtonElement;
+    expect(setupSwitch.disabled).toBe(false);
     replayFixture.detectChanges();
     const tips = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
@@ -1330,6 +1338,22 @@ describe('App', () => {
     march.click();
     replayFixture.detectChanges();
     expect(replayFixture.nativeElement.querySelector('rect[stroke="#f9a825"]')).toBeTruthy();
+    expect(replayFixture.nativeElement.querySelector('.order-help')).toBeNull();
+    const help = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Help',
+    ) as HTMLButtonElement;
+    help.click();
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('.order-help')?.textContent).toContain('Click a federation');
+    const chip = replayFixture.nativeElement.querySelector('.unit-card') as HTMLElement;
+    chip.click();
+    replayFixture.detectChanges();
+    const helpPanel = replayFixture.nativeElement.querySelector('.order-help') as HTMLElement;
+    expect(helpPanel.textContent).toMatch(/Federation \d+/);
+    expect(helpPanel.textContent).toMatch(/Order \d+:/);
+    help.click();
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('.order-help')).toBeNull();
 
     const moved = replayView.frames
       .slice(1)
@@ -1357,19 +1381,46 @@ describe('App', () => {
     }
   });
 
-  it('asks for the next results file when that turn cannot be found', async () => {
+  it('keeps the replay switch greyed out when the next results turn is missing', async () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
-      queueFieldAndResultsLoad(input: HTMLInputElement): void;
       onTurnFileSelected(event: Event): Promise<void>;
-      resultsPrompt: string | null;
+      hasReplay(): boolean;
+      parsedTurn: unknown;
     };
-    const input = fixture.nativeElement.querySelector('#turnFile') as HTMLInputElement;
-    app.queueFieldAndResultsLoad(input);
     const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([setup], '136F1209.txt', { type: 'text/plain' });
     await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
-    expect(app.resultsPrompt).toBe('Results turn 136F0110.txt or 136F0110.pdf was not found. Choose that file.');
+    fixture.detectChanges();
+    expect(app.parsedTurn).toBeTruthy();
+    expect(app.hasReplay()).toBe(false);
+    const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
+    ) as HTMLButtonElement;
+    expect(replaySwitch.disabled).toBe(true);
+  });
+
+  it('loads the previous month setup when a replay is opened', async () => {
+    const fixture = TestBed.createComponent(ReplayComponent);
+    const replay = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      hasSetup(): boolean;
+      battle: { battleNo: number } | null;
+    };
+    const beta = TestBed.inject(BetaDataService);
+    const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const findSetup = vi.spyOn(beta, 'findSetupFile').mockResolvedValue({ fileName: '124D0113.txt', turnText: setup });
+    const results = readFileSync(resolve(process.cwd(), '../Austerlitz-Sim-Battle-Turns/battle-turns/124D0213.txt'), 'utf8');
+    const file = new File([results], '124D0213.txt', { type: 'text/plain' });
+    await replay.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    fixture.detectChanges();
+    expect(findSetup).toHaveBeenCalledWith('124D0113', 196);
+    expect(replay.hasSetup()).toBe(true);
+    expect(replay.battle?.battleNo).toBe(196);
+    const setupSwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Setup',
+    ) as HTMLButtonElement;
+    expect(setupSwitch.disabled).toBe(false);
   });
 
   it('hides federation chips so the battlefield terrain shows', async () => {
@@ -1432,6 +1483,7 @@ describe('App', () => {
     expect(labels).toContain('Fed Range');
     expect(labels).toContain('Tips');
     expect(labels).toContain('March');
+    expect(labels).toContain('Help');
     expect(labels).toContain('Set-up');
 
     const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
@@ -1473,5 +1525,52 @@ describe('App', () => {
     const zoomed = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
     expect(zoomed).toContain('Battle field');
     expect(zoomed).not.toContain('Set-up');
+  });
+
+  it('shows order help for the clicked federation only while Help is on', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      selectChipMode(mode: 'order'): void;
+      federationOrders: Map<number, FederationOrder>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.order-help')).toBeNull();
+
+    const help = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Help',
+    ) as HTMLButtonElement;
+    help.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.order-help')?.textContent).toContain('Click a federation');
+
+    const click = new MouseEvent('click');
+    app.onPaletteUnitClick(click, 9);
+    app.onCellClick(click, 11, 1);
+    const row = app.federationOrders.get(9);
+    if (row) {
+      row.primary.order = 11;
+      row.primary.additionalOrder = 0;
+    }
+    fixture.detectChanges();
+    const chip = fixture.nativeElement.querySelector('.unit-card.own') as HTMLElement;
+    chip.click();
+    fixture.detectChanges();
+    const panel = fixture.nativeElement.querySelector('.order-help') as HTMLElement;
+    expect(panel.textContent).toContain('Federation 9');
+    expect(panel.textContent).toContain('Attack if in Reach');
+    expect(panel.textContent).toContain('simulated battle movement range');
+    expect(panel.textContent).toContain('all troop types');
+
+    help.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.order-help')).toBeNull();
   });
 });

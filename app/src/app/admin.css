@@ -10,6 +10,17 @@
   padding: 16px;
 }
 
+.admin-shell.help-open {
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: 348px;
+}
+
+button.active {
+  background: #c9a227;
+  color: #1b1404;
+}
+
 .admin-head {
   display: flex;
   flex-wrap: wrap;

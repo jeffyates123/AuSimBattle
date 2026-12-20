@@ -105,7 +105,10 @@ app.get('/api/turn-file', withLocalSession, async (request, response) => {
     jsonError(response, 400, 'A turn code such as 136F0209 is required.');
     return;
   }
-  const found = await findTurnFile(code, match[1], match[2], match[3], simText);
+  const kind = firstQuery(request.query.kind).toLowerCase() === 'setup' ? 'setup' : 'results';
+  const found = kind === 'setup'
+    ? await findSetupFile(code, match[1], match[2], match[3], simText)
+    : await findTurnFile(code, match[1], match[2], match[3], simText);
   if (!found) {
     jsonError(response, 404, 'That turn file was not found.');
     return;
@@ -268,14 +271,22 @@ function firstQuery(value) {
 }
 
 async function findTurnFile(code, gameDigits, letter, mmyy, sim) {
-  const named = await findNamedTurnFile(code);
-  if (named && hasBattleResults(named.turnText)) {
+  const named = await findNamedTurnFile(code, hasBattleResults);
+  if (named && (!named.turnText || hasBattleResults(named.turnText))) {
     return named;
   }
   return findStoredResultsTurn(gameDigits, letter, mmyy, sim);
 }
 
-async function findNamedTurnFile(code) {
+async function findSetupFile(code, gameDigits, letter, mmyy, sim) {
+  const named = await findNamedTurnFile(code, hasBattleSetup);
+  if (named && (!named.turnText || hasBattleSetup(named.turnText))) {
+    return named;
+  }
+  return findStoredSetupForMonth(gameDigits, letter, mmyy, sim);
+}
+
+async function findNamedTurnFile(code, matchesText) {
   const dirs = [path.join(repoRoot, 'Austerlitz-Sim-Battle-Turns', 'battle-turns'), repoRoot];
   for (const dir of dirs) {
     let entries;
@@ -292,7 +303,7 @@ async function findNamedTurnFile(code) {
     const pdf = files.find((entry) => entry.name.toLowerCase().endsWith('.pdf'));
     if (txt) {
       const turnText = await fs.readFile(path.join(dir, txt.name), 'utf8');
-      if (hasBattleResults(turnText)) {
+      if (matchesText(turnText)) {
         return { fileName: txt.name, turnText };
       }
     }
@@ -335,6 +346,33 @@ async function findStoredResultsTurn(gameDigits, letter, mmyy, sim) {
 
 function hasBattleResults(text) {
   return /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text);
+}
+
+function hasBattleSetup(text) {
+  return /The Battle field/i.test(text);
+}
+
+async function findStoredSetupForMonth(gameDigits, letter, mmyy, sim) {
+  const ids = await listBattleIds();
+  const wanted = sim ? `AU-${gameDigits}_${letter}_${mmyy}_Sim${sim}` : null;
+  const folder = new RegExp(`^AU-${gameDigits}_${letter}_${mmyy}_Sim\\d+$`);
+  for (const id of ids) {
+    if (wanted ? id !== wanted : !folder.test(id)) {
+      continue;
+    }
+    const fileName = `${id}_Setup.txt`;
+    try {
+      const turnText = await fs.readFile(battleFile(id, fileName), 'utf8');
+      if (hasBattleSetup(turnText)) {
+        return { fileName, turnText };
+      }
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+  return null;
 }
 
 async function findSetupTurn(game, letter, sim) {

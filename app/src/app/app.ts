@@ -14,7 +14,6 @@ import {
   SetupZone,
 } from './models/turn';
 import { DraftService } from './services/draft.service';
-import { AuthService, signInDisabled } from './services/auth.service';
 import { BetaDataService } from './services/beta-data.service';
 import { ExcelExportService, SimSheetSetup } from './services/excel-export.service';
 import { RulesService } from './services/rules.service';
@@ -22,10 +21,20 @@ import { ReplayHandoffService } from './services/replay-handoff.service';
 import { ReplayParserService } from './services/replay-parser.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
-import { expectedResultsCode, missingResultsPrompt, turnArchiveName } from './services/turn-archive-name';
+import { expectedResultsCode, expectedSetupCode, turnArchiveName } from './services/turn-archive-name';
 import { marchBudget, reachableSquares, type MarchTerrain } from './services/march-reach';
 import { orderWarnings } from './services/order-check';
 import { blockedSquares, type SightCell } from './services/firing-sight';
+import { HelpService } from './services/help.service';
+import { OrderHelpPanelComponent } from './order-help-panel';
+import {
+  additionalOrderHelp,
+  conditionHelp,
+  coordinateHelp,
+  formationHelp,
+  orderHelp,
+  type OrderHelpView,
+} from './services/order-help';
 
 type ChipLabelMode =
   | 'shortName'
@@ -57,7 +66,7 @@ type ArmyPlanState = {
 };
 
 @Component({
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, OrderHelpPanelComponent],
   selector: 'app-root',
   styleUrl: './app.css',
   templateUrl: './app.html',
@@ -93,13 +102,7 @@ export class App {
   protected readonly mapWidth = 45;
   protected readonly mapHeight = 40;
   protected parsedTurn: ParsedTurn | null = null;
-  protected fileKindChoice = false;
-  protected resultsPrompt: string | null = null;
-  private loadIntent: 'turn' | 'field-and-results' = 'turn';
-  private pairedSetupText: string | null = null;
   private loadedTurnText: string | null = null;
-  private pendingTurnText: string | null = null;
-  private pendingTurnName = '';
   protected selectedArmySide: ArmySide | null = null;
   protected selectedArmy: ArmyData | null = null;
   protected enemyArmy: ArmyData | null = null;
@@ -246,7 +249,6 @@ export class App {
   constructor(
     private readonly parser: TurnParserService,
     private readonly draft: DraftService,
-    private readonly auth: AuthService,
     private readonly betaData: BetaDataService,
     private readonly excelExport: ExcelExportService,
     private readonly rules: RulesService,
@@ -254,6 +256,7 @@ export class App {
     private readonly changeDetector: ChangeDetectorRef,
     private readonly replayHandoff: ReplayHandoffService,
     private readonly replayParser: ReplayParserService,
+    protected readonly help: HelpService,
   ) {
     const orders = this.rules.getSimBattleStore().orders;
     orders.formationOrders.forEach((item) => {
@@ -272,13 +275,12 @@ export class App {
     }
     orders.alternativeConditions.headcountDropBelowCodes.forEach((item) => this.conditionCodes.add(item.code));
     orders.alternativeConditions.other.forEach((item) => this.conditionCodes.add(item.code));
-    const freshSetup = this.replayHandoff.freshSetup;
-    this.replayHandoff.freshSetup = null;
-    if (freshSetup) {
-      void this.loadSetupFile(freshSetup.text, freshSetup.fileName);
-    } else if (this.replayHandoff.turnText) {
+    if (this.replayHandoff.setupText) {
       try {
-        this.parseTurnText(this.replayHandoff.turnText);
+        this.parseTurnText(this.replayHandoff.setupText);
+        if (this.storedDraftExists()) {
+          this.applyStoredDraft();
+        }
       } catch {
         this.parseError = 'The setup turn could not be restored.';
       }
@@ -305,29 +307,7 @@ export class App {
       if (isPdfTurn(file)) {
         saveTurnTextFile(uploaded.fileName, uploaded.text);
       }
-      const text = uploaded.text;
-      const fileName = uploaded.fileName;
-      if (this.loadIntent === 'field-and-results') {
-        this.loadIntent = 'turn';
-        await this.loadFieldAndResults(text, fileName);
-        return;
-      }
-      const kinds = this.turnFileKinds(text);
-      if (kinds.setup && kinds.results) {
-        this.pendingTurnText = text;
-        this.pendingTurnName = fileName;
-        this.fileKindChoice = true;
-        return;
-      }
-      if (kinds.results) {
-        await this.openResultsReplay(text, null, fileName);
-        return;
-      }
-      if (!kinds.setup) {
-        this.parseError = 'That file has neither a sim setup nor a sim result.';
-        return;
-      }
-      await this.loadSetupFile(text, fileName);
+      await this.loadBattlefieldSetup(uploaded.text, uploaded.fileName);
     } catch (error) {
       this.parseError = error instanceof Error ? error.message : 'Unable to parse this turn file.';
       this.parsedTurn = null;
@@ -338,58 +318,27 @@ export class App {
     }
   }
 
-  protected chooseBattleField(): void {
-    const text = this.pendingTurnText;
-    const fileName = this.pendingTurnName;
-    this.clearFileKindChoice();
-    if (!text) {
-      return;
-    }
-    void this.loadSetupFile(text, fileName);
-  }
-
-  protected queueTurnLoad(input: HTMLInputElement): void {
-    this.loadIntent = 'turn';
-    input.click();
-  }
-
-  protected queueFieldAndResultsLoad(input: HTMLInputElement): void {
-    this.loadIntent = 'field-and-results';
-    input.click();
-  }
-
-  protected chooseFieldAndResults(): void {
-    const text = this.pendingTurnText;
-    const fileName = this.pendingTurnName;
-    this.clearFileKindChoice();
-    if (text) {
-      void this.loadFieldAndResults(text, fileName);
-    }
-  }
-
-  protected async onPairedResultsSelected(event: Event): Promise<void> {
+  protected async onReplayFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    const setupText = this.pairedSetupText;
-    if (!file || !setupText) {
+    if (!file) {
       return;
     }
+
     this.loading = true;
     this.parseError = '';
+    this.exportError = '';
+    this.statusMessage = '';
+    this.betaStoreWarning = '';
     this.changeDetector.markForCheck();
+
     try {
       const uploaded = await readTurnFile(file);
       if (isPdfTurn(file)) {
         saveTurnTextFile(uploaded.fileName, uploaded.text);
       }
-      if (!this.turnFileKinds(uploaded.text).results) {
-        this.parseError = 'That file has no sim battle results.';
-        return;
-      }
-      this.resultsPrompt = null;
-      this.pairedSetupText = null;
-      await this.openResultsReplay(uploaded.text, setupText, uploaded.fileName);
+      await this.loadBattlefieldReplay(uploaded.text, uploaded.fileName);
     } catch (error) {
       this.parseError = error instanceof Error ? error.message : 'Unable to read that file.';
     } finally {
@@ -398,23 +347,24 @@ export class App {
     }
   }
 
-  protected cancelResultsPrompt(): void {
-    this.resultsPrompt = null;
-    this.pairedSetupText = null;
+  protected queueSetupLoad(input: HTMLInputElement): void {
+    input.click();
   }
 
-  protected chooseBattleResults(): void {
-    const text = this.pendingTurnText;
-    const fileName = this.pendingTurnName;
-    this.clearFileKindChoice();
-    if (!text) {
+  protected queueReplayLoad(input: HTMLInputElement): void {
+    input.click();
+  }
+
+  protected hasReplay(): boolean {
+    return this.replayHandoff.hasResults();
+  }
+
+  protected async openReplay(): Promise<void> {
+    if (!this.hasReplay()) {
       return;
     }
-    void this.openResultsReplay(text, text, fileName);
-  }
-
-  protected cancelFileKindChoice(): void {
-    this.clearFileKindChoice();
+    this.saveDraftNow();
+    await this.router.navigate(['/replay']);
   }
 
   protected onArmySelected(army: BattleHeader['army'] | string | null): void {
@@ -1222,55 +1172,8 @@ export class App {
     return !!this.selectedArmy && !!this.selectedArmySide && !!this.header;
   }
 
-  protected sessionUser(): { username: string; isAdmin: boolean; displayName: string } | null {
-    return this.auth.currentUser();
-  }
-
-  protected isAdminUser(): boolean {
-    return this.auth.currentUser()?.isAdmin === true;
-  }
-
-  protected canSignOut(): boolean {
-    return !signInDisabled;
-  }
-
   protected async goToAdmin(): Promise<void> {
     await this.router.navigateByUrl('/admin');
-  }
-
-  private async loadFieldAndResults(text: string, fileName: string): Promise<void> {
-    this.loading = true;
-    this.parseError = '';
-    this.changeDetector.markForCheck();
-    try {
-      if (!this.turnFileKinds(text).setup) {
-        this.parseError = 'That file has no sim battle field.';
-        return;
-      }
-      const setup = this.readSetupLaunch(text);
-      if (!setup) {
-        this.parseError = 'That battle field could not be read.';
-        return;
-      }
-      const code = expectedResultsCode(fileName, text);
-      const sim = setup.simNumber;
-      const found = code ? await this.betaData.findTurnFile(code, sim) : null;
-      if (found && this.turnFileKinds(found.turnText).results) {
-        await this.openResultsReplay(found.turnText, text, found.fileName);
-        return;
-      }
-      this.pairedSetupText = text;
-      this.resultsPrompt = missingResultsPrompt(code);
-    } finally {
-      this.loading = false;
-      this.changeDetector.markForCheck();
-    }
-  }
-
-  private clearFileKindChoice(): void {
-    this.fileKindChoice = false;
-    this.pendingTurnText = null;
-    this.pendingTurnName = '';
   }
 
   private turnFileKinds(text: string): { setup: boolean; results: boolean } {
@@ -1278,6 +1181,61 @@ export class App {
       setup: /The Battle field/i.test(text),
       results: /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text),
     };
+  }
+
+  private async loadBattlefieldSetup(text: string, fileName: string): Promise<void> {
+    if (!this.turnFileKinds(text).setup) {
+      this.parseError = 'That file has no battlefield setup.';
+      return;
+    }
+    const setup = this.readSetupLaunch(text);
+    if (!setup) {
+      this.parseError = 'That battle field could not be read.';
+      return;
+    }
+    this.replayHandoff.rememberSetup(text, fileName, setup);
+    await this.loadSetupFile(text, fileName);
+    if (this.turnFileKinds(text).results) {
+      this.replayHandoff.rememberResults(text, fileName);
+      return;
+    }
+    const code = expectedResultsCode(fileName, text);
+    const found = code ? await this.betaData.findTurnFile(code, setup.simNumber) : null;
+    if (found && this.turnFileKinds(found.turnText).results) {
+      this.replayHandoff.rememberResults(found.turnText, found.fileName);
+      return;
+    }
+    this.replayHandoff.clearResults();
+  }
+
+  private async loadBattlefieldReplay(text: string, fileName: string): Promise<void> {
+    if (!this.turnFileKinds(text).results) {
+      this.parseError = 'That file has no battlefield replay.';
+      return;
+    }
+    this.replayHandoff.rememberResults(text, fileName);
+    if (this.turnFileKinds(text).setup) {
+      const setup = this.readSetupLaunch(text);
+      if (setup) {
+        this.replayHandoff.rememberSetup(text, fileName, setup);
+      }
+    } else {
+      await this.rememberPreviousSetup(fileName, text);
+    }
+    await this.openResultsReplay(text, this.replayHandoff.setupText, fileName);
+  }
+
+  private async rememberPreviousSetup(fileName: string, text: string): Promise<void> {
+    const code = expectedSetupCode(fileName, text);
+    const simMatch = text.match(/Simulated battle No\.\s*(\d+)/i);
+    const sim = simMatch ? Number(simMatch[1]) : null;
+    const found = code ? await this.betaData.findSetupFile(code, sim) : null;
+    if (found && this.turnFileKinds(found.turnText).setup) {
+      const setup = this.readSetupLaunch(found.turnText);
+      if (setup) {
+        this.replayHandoff.rememberSetup(found.turnText, found.fileName, setup);
+      }
+    }
   }
 
   private async loadSetupFile(text: string, fileName: string): Promise<void> {
@@ -1347,13 +1305,11 @@ export class App {
       return;
     }
 
-    this.replayHandoff.resultsText = text;
+    this.replayHandoff.rememberResults(text, fileName);
     const setup = setupText ? this.readSetupLaunch(setupText) : null;
-    if (setup) {
-      this.replayHandoff.turnText = setupText;
-      this.replayHandoff.launch = setup;
-    } else {
-      this.replayHandoff.turnText = this.loadedTurnText;
+    if (setup && setupText) {
+      this.replayHandoff.rememberSetup(setupText, this.replayHandoff.setupFileName || fileName, setup);
+    } else if (!this.replayHandoff.launch) {
       this.replayHandoff.launch = {
         mode: 'different',
         simNumber: null,
@@ -1383,11 +1339,6 @@ export class App {
     } catch {
       return null;
     }
-  }
-
-  protected async signOut(): Promise<void> {
-    await this.auth.logout();
-    await this.router.navigateByUrl('/login');
   }
 
   private orderProblems(): string[] {
@@ -1814,6 +1765,52 @@ export class App {
   private selectFederation(unitId: number, kind: 'own' | 'enemy'): void {
     this.highlightedFederationId = unitId;
     this.highlightedFederationKind = kind;
+    this.changeDetector.markForCheck();
+  }
+
+  protected toggleHelp(): void {
+    this.help.toggle();
+    this.changeDetector.markForCheck();
+  }
+
+  protected helpView(): OrderHelpView | null {
+    const unitId = this.highlightedFederationId;
+    const kind = this.highlightedFederationKind;
+    if (unitId === null || !kind) {
+      return null;
+    }
+    const unit = this.federationUnit(unitId, kind);
+    if (!unit) {
+      return null;
+    }
+    const row = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
+    const armyName = kind === 'own' ? this.selectedArmy?.name : this.enemyArmy?.name;
+    const heading = `Federation ${unit.id} ${unit.troopCode}${armyName ? ` — ${armyName}` : ''}`;
+    const primaryOrder = row?.primary.order ?? 0;
+    const primary = orderHelp(primaryOrder);
+    const sections = [
+      { title: `Order ${primaryOrder}: ${primary.name}`, body: primary.description },
+      { title: 'Additional order', body: additionalOrderHelp(primaryOrder, row?.primary.additionalOrder) },
+      { title: 'Formation', body: formationHelp(row?.primary.formation ?? 1) },
+      {
+        title: 'Destinations',
+        body: `${coordinateHelp('Destination 1', row?.primary.destination1)} ${coordinateHelp('Destination 2', row?.primary.destination2)}`,
+      },
+    ];
+    if (row && (row.alternative.order !== null || row.alternative.condition !== null)) {
+      const alternative = orderHelp(row.alternative.order);
+      sections.push(
+        { title: 'Alternative condition', body: conditionHelp(row.alternative.condition) },
+        { title: `Alternative order ${row.alternative.order ?? '—'}: ${alternative.name}`, body: alternative.description },
+        { title: 'Alternative additional order', body: additionalOrderHelp(row.alternative.order, row.alternative.additionalOrder) },
+        { title: 'Alternative formation', body: formationHelp(row.alternative.formation) },
+        {
+          title: 'Alternative destinations',
+          body: `${coordinateHelp('Destination 1', row.alternative.destination1)} ${coordinateHelp('Destination 2', row.alternative.destination2)}`,
+        },
+      );
+    }
+    return { heading, sections };
   }
 
   private federationUnit(id: number, kind: 'own' | 'enemy'): FederationUnit | undefined {

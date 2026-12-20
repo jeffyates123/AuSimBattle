@@ -75,6 +75,24 @@ export function turnShortCode(text: string): string | null {
 }
 
 export function nextTurnShortCode(code: string): string | null {
+  return shiftTurnShortCode(code, 1);
+}
+
+export function previousTurnShortCode(code: string): string | null {
+  return shiftTurnShortCode(code, -1);
+}
+
+export function expectedResultsCode(fileName: string, text: string): string | null {
+  const code = turnShortCodeFromName(fileName) ?? turnShortCode(text);
+  return code ? nextTurnShortCode(code) : null;
+}
+
+export function expectedSetupCode(fileName: string, text: string): string | null {
+  const code = turnShortCodeFromName(fileName) ?? turnShortCode(text);
+  return code ? previousTurnShortCode(code) : null;
+}
+
+function shiftTurnShortCode(code: string, delta: number): string | null {
   const match = code.match(/^(\d+)([A-Z])(\d{2})(\d{2})$/);
   if (!match) {
     return null;
@@ -84,22 +102,13 @@ export function nextTurnShortCode(code: string): string | null {
   if (month < 1 || month > 12) {
     return null;
   }
-  month += 1;
+  month += delta;
   if (month > 12) {
     month = 1;
     year = (year + 1) % 100;
+  } else if (month < 1) {
+    month = 12;
+    year = (year + 99) % 100;
   }
   return `${match[1]}${match[2]}${String(month).padStart(2, '0')}${String(year).padStart(2, '0')}`;
-}
-
-export function expectedResultsCode(fileName: string, text: string): string | null {
-  const code = turnShortCodeFromName(fileName) ?? turnShortCode(text);
-  return code ? nextTurnShortCode(code) : null;
-}
-
-export function missingResultsPrompt(code: string | null): string {
-  if (!code) {
-    return 'The next results turn was not found. Choose the results file.';
-  }
-  return `Results turn ${code}.txt or ${code}.pdf was not found. Choose that file.`;
 }

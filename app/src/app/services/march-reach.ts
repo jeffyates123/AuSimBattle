@@ -1,4 +1,4 @@
-export type MarchFamily = 'infantry' | 'cavalry' | 'artillery';
+export type MarchFamily = 'infantry' | 'cavalry' | 'light-cavalry' | 'artillery';
 
 export interface MarchCostRow {
   infantry: number | null;
@@ -9,9 +9,11 @@ export interface MarchCostRow {
 export interface MarchCosts {
   clear: MarchCostRow;
   forest_woods: MarchCostRow;
+  bushes_shrubs: MarchCostRow;
   villages: MarchCostRow;
   entrenchments: MarchCostRow;
   river: MarchCostRow;
+  pontoon_bridge: MarchCostRow;
   fortress_walls: MarchCostRow;
   altitudeRiseCostPerLevel: number;
 }
@@ -19,7 +21,7 @@ export interface MarchCosts {
 export interface MarchTerrain {
   x: number;
   y: number;
-  kind: 'clear' | 'woods' | 'village' | 'river' | 'wall';
+  kind: 'clear' | 'woods' | 'bush' | 'village' | 'river' | 'pontoon' | 'wall';
   height: number;
   entrenched: boolean;
 }
@@ -110,22 +112,35 @@ export function reachableSquares(
 }
 
 function printedCost(from: MarchTerrain, to: MarchTerrain, family: MarchFamily, costs: MarchCosts): number | null {
+  if (to.kind === 'woods' && family === 'cavalry') {
+    return null;
+  }
   const table = to.entrenched && to.kind !== 'wall' ? costs.entrenchments : costs[terrainKey(to.kind)];
-  const terrain = table[family];
+  const terrain = table[costFamily(family)];
   if (terrain === null) {
     return null;
   }
   return terrain + Math.max(0, to.height - from.height) * costs.altitudeRiseCostPerLevel;
 }
 
-function terrainKey(kind: MarchTerrain['kind']): 'clear' | 'forest_woods' | 'villages' | 'river' | 'fortress_walls' {
+function costFamily(family: MarchFamily): 'infantry' | 'cavalry' | 'artillery' {
+  return family === 'light-cavalry' ? 'cavalry' : family;
+}
+
+function terrainKey(
+  kind: MarchTerrain['kind'],
+): 'clear' | 'forest_woods' | 'bushes_shrubs' | 'villages' | 'river' | 'pontoon_bridge' | 'fortress_walls' {
   switch (kind) {
     case 'woods':
       return 'forest_woods';
+    case 'bush':
+      return 'bushes_shrubs';
     case 'village':
       return 'villages';
     case 'river':
       return 'river';
+    case 'pontoon':
+      return 'pontoon_bridge';
     case 'wall':
       return 'fortress_walls';
     default:

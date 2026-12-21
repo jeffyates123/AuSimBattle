@@ -121,7 +121,7 @@ export class TurnParserService {
   }
 
   private parseToken(token: string, x: number, y: number): MapCell {
-    const match = token.match(/^([.#bW$])(\d)$/);
+    const match = token.match(/^([.#bW$*\/])(\d)$/);
     if (!match) {
       throw new Error(`Unrecognised battlefield token "${token}" at ${x}, ${y}.`);
     }
@@ -137,12 +137,16 @@ export class TurnParserService {
 
   private toFeature(mark: string): TerrainFeature {
     switch (mark) {
-      case '#':
+      case 'W':
         return 'woods';
       case 'b':
-        return 'builtup';
-      case 'W':
+        return 'bush';
+      case '#':
+        return 'village';
+      case '*':
         return 'water';
+      case '/':
+        return 'pontoon';
       case '$':
         return 'special';
       default:

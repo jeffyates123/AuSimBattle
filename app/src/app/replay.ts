@@ -10,7 +10,7 @@ import { BetaDataService } from './services/beta-data.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
 import { expectedResultsCode, expectedSetupCode, turnArchiveName, turnNationGame } from './services/turn-archive-name';
 import { blockedSquares } from './services/firing-sight';
-import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } from './services/march-reach';
+import { marchBudget, reachableSquares, type MarchCosts, type MarchFamily, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
 import { HelpService } from './services/help.service';
 import { OrderHelpPanelComponent } from './order-help-panel';
@@ -496,8 +496,9 @@ export class ReplayComponent implements OnDestroy {
       x: cell.x,
       y: cell.y,
       height: cell.height === 0 ? 10 : cell.height,
-      blocks: cell.feature === 'woods' || cell.feature === 'builtup' || cell.feature === 'special' || cell.feature === 'impassable',
+      blocks: cell.feature === 'woods' || cell.feature === 'village',
       wall: cell.feature === 'special' || cell.feature === 'impassable',
+      bush: cell.feature === 'bush',
     }));
     const squares: Array<{ key: string; x: number; y: number; w: number; h: number }> = [];
     const seen = new Set<string>();
@@ -506,10 +507,10 @@ export class ReplayComponent implements OnDestroy {
       if (!range) {
         return;
       }
-      const friends = (this.frames[this.frameIndex]?.units ?? [])
-        .filter((other) => other.side === unit.side)
-        .map((other) => ({ x: other.x, y: other.y }));
-      for (const square of blockedSquares(unit.x, unit.y, range, sight, friends)) {
+      const units = this.frames[this.frameIndex]?.units ?? [];
+      const friends = units.filter((other) => other.side === unit.side).map((other) => ({ x: other.x, y: other.y }));
+      const enemies = units.filter((other) => other.side !== unit.side).map((other) => ({ x: other.x, y: other.y }));
+      for (const square of blockedSquares(unit.x, unit.y, range, sight, friends, enemies)) {
         const pixel = `${square.x},${square.y}`;
         if (seen.has(pixel)) {
           continue;
@@ -622,13 +623,17 @@ export class ReplayComponent implements OnDestroy {
           y: cell.y,
           kind: cell.feature === 'woods'
             ? 'woods'
-            : cell.feature === 'builtup'
-              ? 'village'
-              : cell.feature === 'water'
-                ? 'river'
-                : cell.feature === 'special' || cell.feature === 'impassable'
-                  ? 'wall'
-                  : 'clear',
+            : cell.feature === 'bush'
+              ? 'bush'
+              : cell.feature === 'village'
+                ? 'village'
+                : cell.feature === 'water'
+                  ? 'river'
+                  : cell.feature === 'pontoon'
+                    ? 'pontoon'
+                    : cell.feature === 'special' || cell.feature === 'impassable'
+                      ? 'wall'
+                      : 'clear',
           height: cell.height === 0 ? 10 : cell.height,
           entrenched: false,
         });
@@ -674,13 +679,15 @@ export class ReplayComponent implements OnDestroy {
     const costs: MarchCosts = {
       clear: movement.baseMpCostByTerrain.clear,
       forest_woods: movement.baseMpCostByTerrain.forest_woods,
+      bushes_shrubs: movement.baseMpCostByTerrain.bushes_shrubs,
       villages: movement.baseMpCostByTerrain.villages,
       entrenchments: movement.baseMpCostByTerrain.entrenchments,
       river: movement.baseMpCostByTerrain.river,
+      pontoon_bridge: movement.baseMpCostByTerrain.pontoon_bridge,
       fortress_walls: movement.baseMpCostByTerrain.fortress_walls,
       altitudeRiseCostPerLevel: movement.altitudeRiseCostPerLevel,
     };
-    for (const square of reachableSquares(start.x, start.y, budget, this.family(unit), this.marchTerrain(), costs)) {
+    for (const square of reachableSquares(start.x, start.y, budget, this.marchFamily(unit), this.marchTerrain(), costs)) {
       covered.add(`${square.x},${square.y}`);
     }
     return covered;
@@ -842,7 +849,7 @@ export class ReplayComponent implements OnDestroy {
 
   protected cellLabel(cell: MapCell): string {
     if (!this.knownHeights) {
-      if (cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$') {
+      if (cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$' || cell.token === '**' || cell.token === '//') {
         return cell.token;
       }
       return '';
@@ -937,14 +944,20 @@ export class ReplayComponent implements OnDestroy {
   }
 
   private terrainFeature(token: string): MapCell['feature'] {
-    if (token === '##') {
+    if (token === 'WW') {
       return 'woods';
     }
-    if (token === 'WW') {
+    if (token === 'bb') {
+      return 'bush';
+    }
+    if (token === '##') {
+      return 'village';
+    }
+    if (token === '**') {
       return 'water';
     }
-    if (token === 'bb') {
-      return 'builtup';
+    if (token === '//') {
+      return 'pontoon';
     }
     if (token === '$$') {
       return 'special';
@@ -975,6 +988,14 @@ export class ReplayComponent implements OnDestroy {
       return 'cavalry';
     }
     return 'infantry';
+  }
+
+  private marchFamily(unit: ReplayUnit): MarchFamily {
+    const family = this.family(unit);
+    if (family === 'cavalry' && this.battalionRule(unit)?.troopSpecs.includes('Lc')) {
+      return 'light-cavalry';
+    }
+    return family;
   }
 
   private battalionRule(unit: ReplayUnit) {

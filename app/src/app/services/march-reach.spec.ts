@@ -4,9 +4,11 @@ import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } fro
 const costs: MarchCosts = {
   clear: { infantry: 2, cavalry: 2, artillery: 2 },
   forest_woods: { infantry: 4, cavalry: 8, artillery: null },
+  bushes_shrubs: { infantry: 3, cavalry: 4, artillery: null },
   villages: { infantry: 4, cavalry: null, artillery: null },
   entrenchments: { infantry: 4, cavalry: 8, artillery: 6 },
   river: { infantry: 25, cavalry: 25, artillery: 25 },
+  pontoon_bridge: { infantry: 4, cavalry: 4, artillery: 4 },
   fortress_walls: { infantry: null, cavalry: null, artillery: null },
   altitudeRiseCostPerLevel: 1,
 };
@@ -42,6 +44,17 @@ describe('march reach', () => {
   it('keeps artillery out of woods and cavalry out of villages', () => {
     expect(reachableSquares(4, 4, 8, 'artillery', field('woods'), costs)).toEqual([]);
     expect(reachableSquares(4, 4, 8, 'cavalry', field('village'), costs)).toEqual([]);
+    expect(reachableSquares(4, 4, 8, 'light-cavalry', field('village'), costs)).toEqual([]);
+  });
+
+  it('lets cavalry enter bushes and keeps artillery out', () => {
+    expect(has(reachableSquares(4, 4, 8, 'cavalry', field('bush'), costs), 5, 4)).toBe(true);
+    expect(reachableSquares(4, 4, 8, 'artillery', field('bush'), costs)).toEqual([]);
+  });
+
+  it('lets only light cavalry enter woods', () => {
+    expect(reachableSquares(4, 4, 8, 'cavalry', field('woods'), costs)).toEqual([]);
+    expect(has(reachableSquares(4, 4, 8, 'light-cavalry', field('woods'), costs), 5, 4)).toBe(true);
   });
 
   it('adds one movement point for each height level climbed', () => {

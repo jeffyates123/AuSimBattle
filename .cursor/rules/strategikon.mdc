@@ -1,0 +1,22 @@
+---
+description: Use the Strategikon as the advanced rules source for battle calculations
+alwaysApply: true
+---
+
+# Strategikon
+
+`Strategikon of Vasileios_v3.pdf` in the repo root is the advanced explainer for Austerlitz simulated-battle rules. Use it as the basis for line of sight, movement, and other battle calculations when it states a practical rule.
+
+Sim-map marks follow the printed rule book: `.` open, `W` woods, `b` bushes, `#` village, `*` river, `/` pontoon, `$` fortress wall. Results turns print those letters doubled.
+
+Line of sight walks the squares between shooter and target:
+
+- Forest and village block absolutely. The near edge can still be fired on.
+- Bush adds 25 blockage per square, and only if the bush is at least as high as both ends. Four bush squares block.
+- A ridge blocks only if it is more than one level above both endpoints.
+- A fortress wall counts as height +5.
+- Enemy units in the path always block, regardless of height.
+- Friendly units block only if their square is at least as high as the shooter.
+- Bombarding a fortress wall ignores unit blocking.
+
+Movement per square, infantry / cavalry / artillery: open 2/2/2, bush 3/4/blocked, forest 4/8/blocked, village 4/blocked/blocked, river 25, entrenchment 4/8/6, pontoon 4. Uphill costs +1 per height level. Downhill is free. Only cavalry with troop spec `Lc` may enter forest.

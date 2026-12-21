@@ -6,7 +6,9 @@ export type TerrainFeature =
   | 'open'
   | 'water'
   | 'woods'
-  | 'builtup'
+  | 'bush'
+  | 'village'
+  | 'pontoon'
   | 'special'
   | 'impassable';
 

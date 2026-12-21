@@ -4,6 +4,7 @@ export interface SightCell {
   height: number;
   blocks: boolean;
   wall?: boolean;
+  bush?: boolean;
 }
 
 export interface SightFriend {
@@ -17,6 +18,7 @@ export function blockedSquares(
   range: number,
   cells: SightCell[],
   friends: SightFriend[] = [],
+  enemies: SightFriend[] = [],
 ): Array<{ x: number; y: number }> {
   if (range < 1) {
     return [];
@@ -27,13 +29,14 @@ export function blockedSquares(
     return [];
   }
   const friendKeys = new Set(friends.map((friend) => `${friend.x},${friend.y}`));
+  const enemyKeys = new Set(enemies.map((enemy) => `${enemy.x},${enemy.y}`));
   const blocked: Array<{ x: number; y: number }> = [];
   for (const cell of cells) {
     const distance = Math.max(Math.abs(cell.x - originX), Math.abs(cell.y - originY));
     if (distance < 1 || distance > range) {
       continue;
     }
-    if (lineBlocked(origin, cell, byKey, friendKeys)) {
+    if (lineBlocked(origin, cell, byKey, friendKeys, enemyKeys)) {
       blocked.push({ x: cell.x, y: cell.y });
     }
   }
@@ -45,15 +48,18 @@ function lineBlocked(
   target: SightCell,
   byKey: Map<string, SightCell>,
   friendKeys: Set<string>,
+  enemyKeys: Set<string>,
 ): boolean {
   const dx = Math.abs(target.x - origin.x);
   const dy = Math.abs(target.y - origin.y);
   const sx = origin.x < target.x ? 1 : -1;
   const sy = origin.y < target.y ? 1 : -1;
-  const total = Math.max(dx, dy);
   let x = origin.x;
   let y = origin.y;
   let error = dx - dy;
+  let bushBlock = 0;
+  const originHeight = sightHeight(origin);
+  const targetHeight = sightHeight(target);
   while (x !== target.x || y !== target.y) {
     const doubled = error * 2;
     if (doubled > -dy) {
@@ -74,14 +80,30 @@ function lineBlocked(
     if (between.blocks) {
       return true;
     }
-    const step = Math.max(Math.abs(x - origin.x), Math.abs(y - origin.y));
-    const sight = origin.height + ((target.height - origin.height) * step) / total;
-    if (between.height > sight) {
+    if (between.bush && between.height >= origin.height && between.height >= target.height) {
+      bushBlock += 25;
+      if (bushBlock >= 100) {
+        return true;
+      }
+    }
+    const ridge = sightHeight(between);
+    if (ridge > originHeight + 1 && ridge > targetHeight + 1) {
       return true;
     }
-    if (!target.wall && friendKeys.has(`${x},${y}`) && between.height >= origin.height) {
+    if (target.wall) {
+      continue;
+    }
+    const key = `${x},${y}`;
+    if (enemyKeys.has(key)) {
+      return true;
+    }
+    if (friendKeys.has(key) && between.height >= origin.height) {
       return true;
     }
   }
   return false;
+}
+
+function sightHeight(cell: SightCell): number {
+  return cell.wall ? cell.height + 5 : cell.height;
 }

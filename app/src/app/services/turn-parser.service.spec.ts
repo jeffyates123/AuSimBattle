@@ -40,8 +40,16 @@ describe('TurnParserService battlefield', () => {
     expect(highGround?.height).toBe(7);
     expect(highGround?.feature).toBe('special');
 
-    const woods = battle.mapCells.find((cell) => cell.x === 13 && cell.y === 2);
-    expect(woods?.token).toBe('#8');
+    const village = battle.mapCells.find((cell) => cell.x === 13 && cell.y === 2);
+    expect(village?.token).toBe('#8');
+    expect(village?.feature).toBe('village');
+
+    const bush = battle.mapCells.find((cell) => cell.x === 16 && cell.y === 6);
+    expect(bush?.token).toBe('b7');
+    expect(bush?.feature).toBe('bush');
+
+    const woods = battle.mapCells.find((cell) => cell.x === 30 && cell.y === 10);
+    expect(woods?.token).toBe('W7');
     expect(woods?.feature).toBe('woods');
 
     const armyA = battle.armies.find((army) => army.side === 'A');

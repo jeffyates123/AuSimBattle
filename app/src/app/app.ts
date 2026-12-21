@@ -2147,9 +2147,10 @@ export class App {
     }
     const sight = this.sightCells();
     const friends = this.sightFriends(hover.kind);
+    const enemies = this.sightFriends(hover.kind === 'own' ? 'enemy' : 'own');
     const squares: Array<{ key: string; x: number; y: number; w: number; h: number }> = [];
     for (const target of this.rangeTargets().filter((item) => item.key === `${hover.kind}-${hover.unit.id}`)) {
-      for (const square of blockedSquares(target.x, target.y, target.range, sight, friends)) {
+      for (const square of blockedSquares(target.x, target.y, target.range, sight, friends, enemies)) {
         if (square.x < metrics.minX || square.x > metrics.maxX || square.y < metrics.minY || square.y > metrics.maxY) {
           continue;
         }
@@ -2181,8 +2182,9 @@ export class App {
           x: cell.x,
           y: cell.y,
           height: cell.height === 0 ? 10 : cell.height,
-          blocks: cell.feature === 'woods' || cell.feature === 'builtup' || cell.feature === 'special' || cell.feature === 'impassable',
+          blocks: cell.feature === 'woods' || cell.feature === 'village',
           wall: cell.feature === 'special' || cell.feature === 'impassable',
+          bush: cell.feature === 'bush',
         });
       }
     }
@@ -2209,11 +2211,17 @@ export class App {
     if (feature === 'woods') {
       return 'woods';
     }
-    if (feature === 'builtup') {
+    if (feature === 'bush') {
+      return 'bush';
+    }
+    if (feature === 'village') {
       return 'village';
     }
     if (feature === 'water') {
       return 'river';
+    }
+    if (feature === 'pontoon') {
+      return 'pontoon';
     }
     if (feature === 'special' || feature === 'impassable') {
       return 'wall';
@@ -2364,7 +2372,7 @@ export class App {
       return covered;
     }
     covered.add(`${coord.x},${coord.y}`);
-    const family = this.troopFamily(unit, this.chipArmyName(kind));
+    const family = this.marchFamily(unit, this.chipArmyName(kind));
     const movement = this.rules.getSimBattleStore().movement;
     const row = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
     const budget = marchBudget(
@@ -2385,9 +2393,11 @@ export class App {
     baseMpCostByTerrain: {
       clear: MarchCosts['clear'];
       forest_woods: MarchCosts['forest_woods'];
+      bushes_shrubs: MarchCosts['bushes_shrubs'];
       villages: MarchCosts['villages'];
       entrenchments: MarchCosts['entrenchments'];
       river: MarchCosts['river'];
+      pontoon_bridge: MarchCosts['pontoon_bridge'];
       fortress_walls: MarchCosts['fortress_walls'];
     };
     altitudeRiseCostPerLevel: number;
@@ -2395,9 +2405,11 @@ export class App {
     return {
       clear: movement.baseMpCostByTerrain.clear,
       forest_woods: movement.baseMpCostByTerrain.forest_woods,
+      bushes_shrubs: movement.baseMpCostByTerrain.bushes_shrubs,
       villages: movement.baseMpCostByTerrain.villages,
       entrenchments: movement.baseMpCostByTerrain.entrenchments,
       river: movement.baseMpCostByTerrain.river,
+      pontoon_bridge: movement.baseMpCostByTerrain.pontoon_bridge,
       fortress_walls: movement.baseMpCostByTerrain.fortress_walls,
       altitudeRiseCostPerLevel: movement.altitudeRiseCostPerLevel,
     };
@@ -2437,6 +2449,17 @@ export class App {
       return 'cavalry';
     }
     return 'infantry';
+  }
+
+  private marchFamily(
+    unit: FederationUnit,
+    armyName: string | null | undefined,
+  ): 'infantry' | 'cavalry' | 'light-cavalry' | 'artillery' {
+    const family = this.troopFamily(unit, armyName);
+    if (family === 'cavalry' && this.rules.getBattalionRuleByShortName(armyName, unit.troopCode)?.troopSpecs.includes('Lc')) {
+      return 'light-cavalry';
+    }
+    return family;
   }
 
   protected chipArmyName(kind: 'own' | 'enemy'): string | null {
@@ -3273,6 +3296,11 @@ export class App {
       return reject(fortressMessage);
     }
 
+    const terrainMessage = this.terrainPlacementRejection(unitId, x, y);
+    if (terrainMessage) {
+      return reject(terrainMessage);
+    }
+
     if (fortressMessage) {
       return reject(fortressMessage);
     }
@@ -3470,7 +3498,8 @@ export class App {
           if (occupant && !selected.has(occupant.id)) {
             return false;
           }
-          return !this.fortressPlacementRejection(unitId, candidate.x, candidate.y);
+          return !this.fortressPlacementRejection(unitId, candidate.x, candidate.y)
+            && !this.terrainPlacementRejection(unitId, candidate.x, candidate.y);
         });
         if (!cell) {
           remaining.push(unitId);
@@ -3790,7 +3819,8 @@ export class App {
       }
       if (
         this.ownByCoord.has(this.coordKey(cell.x, cell.y)) ||
-        this.fortressPlacementRejection(group[0], cell.x, cell.y)
+        this.fortressPlacementRejection(group[0], cell.x, cell.y) ||
+        this.terrainPlacementRejection(group[0], cell.x, cell.y)
       ) {
         continue;
       }
@@ -4237,6 +4267,39 @@ export class App {
 
   private fortressRoleRows: MapCell[][] | null = null;
   private fortressRoleCache: Map<string, { role: 'wall' | 'interior'; zone: string }> | null = null;
+
+  private terrainPlacementRejection(unitId: number, x: number, y: number): string | null {
+    const unit = this.selectedArmy?.units.find((item) => item.id === unitId);
+    const cell = this.rows[y - 1]?.[x - 1];
+    if (!unit || !cell) {
+      return null;
+    }
+    const family = this.marchFamily(unit, this.selectedArmy?.name);
+    const kind = this.marchKind(cell.feature);
+    if (kind === 'woods' && family === 'cavalry') {
+      return 'Drop rejected: this federation cannot stand on that terrain.';
+    }
+    const movement = this.rules.getSimBattleStore().movement;
+    const costs = this.marchCosts(movement);
+    const table = kind === 'woods'
+      ? costs.forest_woods
+      : kind === 'bush'
+        ? costs.bushes_shrubs
+        : kind === 'village'
+          ? costs.villages
+          : kind === 'river'
+            ? costs.river
+            : kind === 'pontoon'
+              ? costs.pontoon_bridge
+              : kind === 'wall'
+                ? costs.fortress_walls
+                : costs.clear;
+    const costFamily = family === 'light-cavalry' ? 'cavalry' : family;
+    if (table[costFamily] === null) {
+      return 'Drop rejected: this federation cannot stand on that terrain.';
+    }
+    return null;
+  }
 
   private fortressPlacementRejection(unitId: number, x: number, y: number): string | null {
     if (!this.parsedTurn?.battleBrief.fortress) {

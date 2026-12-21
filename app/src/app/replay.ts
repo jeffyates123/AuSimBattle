@@ -16,7 +16,7 @@ import { HelpService } from './services/help.service';
 import { OrderHelpPanelComponent } from './order-help-panel';
 import { orderHelp, type OrderHelpView } from './services/order-help';
 
-type ChipMode = 'fedNo' | 'fedType' | 'effectiveness' | 'order' | 'formation' | 'troopSpec';
+type ChipMode = 'fedNo' | 'fedType' | 'effectiveness' | 'order' | 'formation';
 type TroopFamily = 'infantry' | 'cavalry' | 'artillery';
 
 @Component({
@@ -384,9 +384,6 @@ export class ReplayComponent implements OnDestroy {
     }
     if (this.chipMode === 'formation') {
       return this.formationLabel(unit);
-    }
-    if (this.chipMode === 'troopSpec') {
-      return this.battalionRule(unit)?.troopSpecs.join(' ') ?? '';
     }
     return String(unit.id);
   }

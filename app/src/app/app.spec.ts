@@ -39,27 +39,28 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
       onTurnFileSelected(event: Event): Promise<void>;
-      selectChipMode(mode: 'shortName' | 'experience' | 'handCombat' | 'range' | 'speed' | 'troopSpec'): void;
+      onArmySelected(army: string): void;
+      selectChipMode(mode: 'shortName' | 'experience'): void;
       chipText(unit: { id: number; troopCode: string }): string;
       selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([body], '124D0113.txt', { type: 'text/plain' });
     await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
     const unit = app.selectedArmy?.units.find((item) => item.id === 9);
     expect(app.chipText(unit!)).toBe('GR');
     app.selectChipMode('experience');
     expect(app.chipText(unit!)).toBe('9');
-    app.selectChipMode('handCombat');
-    expect(app.chipText(unit!)).toBe('6');
-    app.selectChipMode('range');
-    expect(app.chipText(unit!)).toBe('6');
-    app.selectChipMode('speed');
-    expect(app.chipText(unit!)).toBe('6');
-    app.selectChipMode('troopSpec');
-    expect(app.chipText(unit!)).toBe('');
     app.selectChipMode('shortName');
     expect(app.chipText(unit!)).toBe('GR');
+    const labels = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
+    expect(labels).toContain('Ty');
+    expect(labels).toContain('EF');
+    expect(labels).not.toContain('HC');
+    expect(labels).not.toContain('SP');
+    expect(labels).not.toContain('TS');
   });
 
   it('warns before saving a formation or pioneer order the troop type cannot use', async () => {

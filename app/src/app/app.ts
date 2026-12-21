@@ -40,10 +40,6 @@ import {
 type ChipLabelMode =
   | 'shortName'
   | 'experience'
-  | 'handCombat'
-  | 'range'
-  | 'speed'
-  | 'troopSpec'
   | 'fedNo'
   | 'battalionGroup'
   | 'startAttack'
@@ -55,7 +51,7 @@ type ChipLabelMode =
   | 'altAdditionalOrder'
   | 'altFormation';
 
-type ArmyChipMode = 'shortName' | 'experience' | 'handCombat' | 'range' | 'speed' | 'troopSpec';
+type ArmyChipMode = 'shortName' | 'experience';
 
 type EditableChipMode = Exclude<ChipLabelMode, ArmyChipMode | 'fedNo'>;
 
@@ -76,10 +72,6 @@ export class App {
   protected readonly chipDisplayModes = [
     { value: 'shortName', label: 'Type', short: 'Ty', row: 1 },
     { value: 'experience', label: 'Experience', short: 'EF', row: 1 },
-    { value: 'handCombat', label: 'Hand combat', short: 'HC', row: 1 },
-    { value: 'range', label: 'Range', short: 'RG', row: 1 },
-    { value: 'speed', label: 'Speed', short: 'SP', row: 1 },
-    { value: 'troopSpec', label: 'Troop spec', short: 'TS', row: 1 },
     { value: 'xy', label: 'Start X/Y', short: 'XY', row: 1 },
     { value: 'fedNo', label: 'Fed no', short: 'No', row: 1 },
     { value: 'battalionGroup', label: 'Battalion Group', short: 'BG', row: 1 },
@@ -126,7 +118,7 @@ export class App {
   protected tipLeft = 0;
   protected tipTop = 0;
   protected chipLabelMode: ChipLabelMode = 'shortName';
-  private readonly armyChipModes = new Set<ArmyChipMode>(['shortName', 'experience', 'handCombat', 'range', 'speed', 'troopSpec']);
+  private readonly armyChipModes = new Set<ArmyChipMode>(['shortName', 'experience']);
   protected valueEntry: {
     unitId: number;
     mode: EditableChipMode;
@@ -2069,6 +2061,12 @@ export class App {
         value = value ? `${value} ${rule.typeName}` : rule.typeName;
       }
       rows.push({ label: mode.label, value: value || '—' });
+      if (mode.value === 'experience') {
+        rows.push({ label: 'Hand combat', value: rule?.handToHand == null ? '—' : String(rule.handToHand) });
+        rows.push({ label: 'Range', value: rule?.range == null ? '—' : String(rule.range) });
+        rows.push({ label: 'Speed', value: rule?.simMovement == null ? '—' : String(rule.simMovement) });
+        rows.push({ label: 'Troop spec', value: rule?.troopSpecs.join(' ') || '—' });
+      }
     }
     rows.push({ label: 'Men', value: hover.unit.men == null ? '—' : String(hover.unit.men) });
     rows.push({ label: 'Morale', value: hover.unit.morale == null ? '—' : String(hover.unit.morale) });
@@ -2615,19 +2613,7 @@ export class App {
     if (mode === 'shortName') {
       return unit.troopCode;
     }
-    if (mode === 'experience') {
-      return unit.effectiveness === null ? '' : String(Math.round(unit.effectiveness));
-    }
-    const armyName = this.isOwnUnit(unit) ? this.selectedArmy?.name : this.enemyArmy?.name;
-    const rule = this.rules.getBattalionRuleByShortName(armyName, unit.troopCode);
-    if (!rule) {
-      return '';
-    }
-    if (mode === 'troopSpec') {
-      return rule.troopSpecs.join(' ');
-    }
-    const value = mode === 'handCombat' ? rule.handToHand : mode === 'range' ? rule.range : rule.simMovement;
-    return value === null ? '' : String(value);
+    return unit.effectiveness === null ? '' : String(Math.round(unit.effectiveness));
   }
 
   protected valueActionType(): string {

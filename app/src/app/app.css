@@ -479,7 +479,7 @@ input[type='date'] {
 
 .army-chip-modes {
   display: grid;
-  grid-template-columns: repeat(3, 48px);
+  grid-template-columns: repeat(2, 48px);
   gap: 2px 4px;
 }
 

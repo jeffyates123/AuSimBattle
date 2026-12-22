@@ -127,9 +127,12 @@ export class App {
     hint: string;
     fresh: boolean;
     unitIds: number[] | null;
+    paint?: boolean;
   } | null = null;
   protected valueAction: { unitId: number; mode: EditableChipMode; value: number; fresh?: boolean } | null = null;
-  protected chipModeMenu: { unitId: number; group?: boolean } | null = null;
+  protected chipModeMenu: { unitId?: number; group?: boolean; paint?: boolean } | null = null;
+  protected followPick: { unitId: number; order: number; alternative: boolean } | null = null;
+  protected mapPaint: { mode: EditableChipMode; value: number; followerId: number | null } | null = null;
   protected coordinateClearMenu: 'xy' | 'destination1' | 'destination2' | 'altDestination1' | 'altDestination2' | null = null;
   protected readonly armyChipDisplayModes = this.chipDisplayModes.filter((mode) =>
     this.armyChipModes.has(mode.value as ArmyChipMode),
@@ -457,6 +460,14 @@ export class App {
   }
 
   protected onPaletteUnitClick(event: MouseEvent, unitId: number): void {
+    if (this.mapPaint) {
+      this.applyMapPaint(unitId, 'own');
+      return;
+    }
+    if (this.followPick) {
+      this.chooseFollowLeader(unitId, 'own');
+      return;
+    }
     if (event.shiftKey) {
       this.shiftSelectDeployUnit(unitId);
       return;
@@ -518,6 +529,14 @@ export class App {
 
   protected onChipClick(event: MouseEvent, unitId: number, kind: 'own' | 'enemy'): void {
     event.stopPropagation();
+    if (this.mapPaint) {
+      this.applyMapPaint(unitId, kind);
+      return;
+    }
+    if (this.followPick) {
+      this.chooseFollowLeader(unitId, kind);
+      return;
+    }
     if (this.deployGroup?.length) {
       const coord = this.coordinateOfChip(unitId, kind);
       if (coord) {
@@ -567,37 +586,56 @@ export class App {
 
   protected chooseChipModeMenu(mode: (typeof this.chipDisplayModes)[number]['value']): void {
     const menu = this.chipModeMenu;
+    if (menu?.paint) {
+      const editable = this.settingChipMode(mode);
+      this.chipModeMenu = null;
+      if (!editable) {
+        return;
+      }
+      this.valuePaint = null;
+      this.mapPaint = null;
+      this.openValueEntry(0, editable, '', true, null, true);
+      return;
+    }
     const unitId = menu?.unitId;
     if (!unitId || !menu) {
       this.chipModeMenu = null;
       return;
     }
+    const editable = this.settingChipMode(mode);
     if (menu.group && this.selectedMapFederations.length > 1) {
       const groupIds = [...this.selectedMapFederations];
       this.chipModeMenu = null;
-      this.selectedMapFederations = [];
-      this.selectChipMode(mode);
       this.selectedMapFederations = groupIds;
-      const editable = this.editableChipMode();
       if (!editable) {
         this.statusMessage = 'Choose an editable setting for the selected federations.';
         return;
       }
       this.selectFederation(this.selectedMapFederations[0], 'own');
       this.armedFederationId = this.selectedMapFederations[0];
+      this.valuePaint = null;
       this.openValueEntry(this.selectedMapFederations[0], editable, '', true, this.selectedMapFederations);
       return;
     }
     this.chipModeMenu = null;
-    this.selectChipMode(mode);
     this.selectFederation(unitId, 'own');
     this.armedFederationId = unitId;
-    this.beginValueEdit(unitId, 1);
+    if (!editable) {
+      return;
+    }
+    this.valuePaint = null;
+    if (editable === 'order' || editable === 'formation') {
+      const current = this.fieldValue(unitId, editable);
+      this.openValueEntry(unitId, editable, current === null ? '' : String(current), current === null);
+      return;
+    }
+    this.beginValueEdit(unitId, 1, editable);
   }
 
   private openChipModeMenu(unitId: number, group = false): void {
     this.valueEntry = null;
     this.valueAction = null;
+    this.mapPaint = null;
     this.selectFederation(unitId, 'own');
     this.armedFederationId = unitId;
     this.chipModeMenu = group ? { unitId, group: true } : { unitId };
@@ -608,6 +646,8 @@ export class App {
     this.valueAction = null;
     this.chipModeMenu = null;
     this.coordinateClearMenu = null;
+    this.followPick = null;
+    this.mapPaint = null;
   }
 
   protected onCoordinateModeContextMenu(
@@ -817,7 +857,7 @@ export class App {
       return;
     }
     const parsed = this.parseFieldInput(mode, text);
-    if (parsed === null || !this.fieldValueAllowed(mode, parsed)) {
+    if (parsed === null || !this.fieldValueAllowed(mode, parsed, id)) {
       this.statusMessage = this.fieldInvalidMessage(mode);
       input.value = this.selectedModeValue(mode);
       this.changeDetector.markForCheck();
@@ -825,6 +865,10 @@ export class App {
     }
     this.writeField(id, mode, parsed);
     input.value = this.displayFieldValue(mode, parsed);
+    if ((mode === 'order' || mode === 'altOrder') && this.isFollowOrder(parsed)) {
+      this.startFollowPick(id, parsed, mode === 'altOrder');
+      return;
+    }
     this.statusMessage = `Saved ${this.fieldLabel(mode)} ${this.displayFieldValue(mode, parsed)} on federation ${id}.`;
   }
 
@@ -967,6 +1011,15 @@ export class App {
     if (performance.now() - this.lastDropAt < 400) {
       return;
     }
+    if (this.mapPaint) {
+      const painted = this.ownSetupUnitAt(x, y);
+      if (painted) {
+        this.applyMapPaint(painted.id, 'own');
+        return;
+      }
+      this.stopMapPaint();
+      return;
+    }
     if (this.awaitingEntrenchment) {
       if (this.inSelectedSetup(x, y)) {
         this.placeEntrenchment(x, y);
@@ -1047,9 +1100,18 @@ export class App {
     }
     const own = this.ownSetupUnitAt(x, y);
     if (!own) {
+      this.openPaintMenu();
       return;
     }
     this.openChipModeMenu(own.id);
+  }
+
+  private openPaintMenu(): void {
+    this.valueEntry = null;
+    this.valueAction = null;
+    this.followPick = null;
+    this.mapPaint = null;
+    this.chipModeMenu = { paint: true };
   }
 
   protected beginEntrenchmentPlacement(event: MouseEvent): void {
@@ -2068,7 +2130,7 @@ export class App {
         rows.push({ label: 'Troop spec', value: rule?.troopSpecs.join(' ') || '—' });
       }
     }
-    rows.push({ label: 'Men', value: hover.unit.men == null ? '—' : String(hover.unit.men) });
+    rows.push({ label: 'Headcount', value: hover.unit.men == null ? '—' : String(hover.unit.men) });
     rows.push({ label: 'Morale', value: hover.unit.morale == null ? '—' : String(hover.unit.morale) });
     return rows;
   }
@@ -2635,13 +2697,25 @@ export class App {
       return;
     }
     const parsed = this.parseFieldInput(entry.mode, entry.draft);
-    if (parsed === null || !this.fieldValueAllowed(entry.mode, parsed)) {
+    const allowed = entry.paint
+      ? this.paintDraftAllowed(entry.mode, parsed)
+      : parsed !== null && this.fieldValueAllowed(entry.mode, parsed, entry.unitId);
+    if (parsed === null || !allowed) {
       entry.error = this.fieldInvalidMessage(entry.mode);
       this.changeDetector.markForCheck();
       return;
     }
     this.valueEntry = null;
     this.valuePaint = null;
+    if (entry.paint) {
+      this.startMapPaint(entry.mode, parsed);
+      return;
+    }
+    if ((entry.mode === 'order' || entry.mode === 'altOrder') && this.isFollowOrder(parsed)) {
+      this.writeField(entry.unitId, entry.mode, parsed);
+      this.startFollowPick(entry.unitId, parsed, entry.mode === 'altOrder');
+      return;
+    }
     if (entry.unitIds?.length) {
       for (const id of entry.unitIds) {
         this.writeField(id, entry.mode, parsed, false);
@@ -2804,8 +2878,312 @@ export class App {
     action.fresh = false;
   }
 
-  private beginValueEdit(unitId: number, detail: number): boolean {
-    const mode = this.editableChipMode();
+  protected choiceListOpen(): boolean {
+    return this.valueEntry?.mode === 'order' || this.valueEntry?.mode === 'formation';
+  }
+
+  protected choiceOptions(): Array<{ value: number; code: string; description: string }> {
+    const entry = this.valueEntry;
+    if (!entry || (entry.mode !== 'order' && entry.mode !== 'formation')) {
+      return [];
+    }
+    const mode = entry.mode;
+    const ids = entry.unitIds?.length ? entry.unitIds : [entry.unitId];
+    const units = entry.paint
+      ? (this.selectedArmy?.units ?? [])
+      : ids
+          .map((id) => this.federationUnit(id, 'own'))
+          .filter((unit): unit is FederationUnit => unit !== undefined);
+    const codes = mode === 'order' ? [...this.orderCodes].sort((left, right) => left - right) : [0, 1, 2, 3, 4];
+    return codes
+      .filter((code) =>
+        entry.paint
+          ? units.some((unit) => this.choiceAllowed(unit, mode, code))
+          : units.every((unit) => this.choiceAllowed(unit, mode, code)),
+      )
+      .map((code) => ({
+        value: code,
+        code: mode === 'order' ? String(code) : this.displayFormation(code),
+        description: mode === 'order' ? this.orderChoiceDescription(code, entry.unitId) : this.formationChoiceName(code),
+      }));
+  }
+
+  protected choiceOptionActive(value: number): boolean {
+    const entry = this.valueEntry;
+    if (!entry || (entry.mode !== 'order' && entry.mode !== 'formation')) {
+      return false;
+    }
+    const stored = this.fieldValue(entry.unitId, entry.mode);
+    if (stored !== null) {
+      return stored === value;
+    }
+    return entry.mode === 'order' ? value === 0 : value === 1;
+  }
+
+  protected chooseChoiceValue(value: number): void {
+    const entry = this.valueEntry;
+    if (!entry || (entry.mode !== 'order' && entry.mode !== 'formation')) {
+      return;
+    }
+    const mode = entry.mode;
+    const ids = entry.unitIds?.length ? entry.unitIds : [entry.unitId];
+    if (!entry.paint) {
+      const blocked = ids
+        .map((id) => this.federationUnit(id, 'own'))
+        .find((unit) => unit !== undefined && !this.choiceAllowed(unit, mode, value));
+      if (blocked) {
+        this.statusMessage = this.choiceRejectedMessage(blocked, mode, value);
+        this.changeDetector.markForCheck();
+        return;
+      }
+    }
+    this.valueEntry = null;
+    this.valuePaint = null;
+    if (entry.paint) {
+      this.startMapPaint(mode, value);
+      return;
+    }
+    if (mode === 'order' && this.isFollowOrder(value)) {
+      this.writeField(entry.unitId, mode, value);
+      this.startFollowPick(entry.unitId, value, false);
+      return;
+    }
+    if (entry.unitIds?.length) {
+      for (const id of entry.unitIds) {
+        this.writeField(id, mode, value, false);
+      }
+      this.autoSaveDraft();
+      this.valueAction = null;
+      this.statusMessage = `Saved ${this.fieldLabel(mode)} ${this.displayFieldValue(mode, value)} on ${entry.unitIds.length} federations.`;
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.writeField(entry.unitId, mode, value);
+    this.valueAction = { unitId: entry.unitId, mode, value, fresh: false };
+    this.statusMessage = `Saved ${this.fieldLabel(mode)} ${this.displayFieldValue(mode, value)} on federation ${entry.unitId}.`;
+    this.changeDetector.markForCheck();
+  }
+
+  protected followOrderValue(): boolean {
+    const action = this.valueAction;
+    return !!action && (action.mode === 'order' || action.mode === 'altOrder') && this.isFollowOrder(action.value);
+  }
+
+  protected followPickPrompt(): string {
+    const pick = this.followPick;
+    if (!pick) {
+      return '';
+    }
+    return `Federation ${pick.unitId}: ${pick.order} - ${orderHelp(pick.order).name}. Select the federation to follow.`;
+  }
+
+  protected cancelFollowPick(): void {
+    this.followPick = null;
+    this.statusMessage = 'Follow selection cancelled.';
+    this.changeDetector.markForCheck();
+  }
+
+  protected mapPaintPrompt(): string {
+    const paint = this.mapPaint;
+    if (!paint) {
+      return '';
+    }
+    if (this.isFollowPaint()) {
+      if (paint.followerId === null) {
+        return `Painting ${paint.value} - ${orderHelp(paint.value).name}. Click a federation to give this order. Click an empty square to stop.`;
+      }
+      return `Federation ${paint.followerId}: ${paint.value} - ${orderHelp(paint.value).name}. Select the federation to follow. Click an empty square to stop.`;
+    }
+    return `Painting ${this.fieldLabel(paint.mode)} ${this.displayFieldValue(paint.mode, paint.value)}. Click a federation. Click an empty square to stop.`;
+  }
+
+  protected cancelMapPaint(): void {
+    this.stopMapPaint();
+  }
+
+  private startMapPaint(mode: EditableChipMode, value: number): void {
+    this.valueEntry = null;
+    this.valueAction = null;
+    this.valuePaint = null;
+    this.followPick = null;
+    this.mapPaint = { mode, value, followerId: null };
+    this.statusMessage = this.mapPaintPrompt();
+    this.changeDetector.markForCheck();
+  }
+
+  private stopMapPaint(): void {
+    this.mapPaint = null;
+    this.statusMessage = 'Painting stopped.';
+    this.changeDetector.markForCheck();
+  }
+
+  private applyMapPaint(unitId: number, kind: 'own' | 'enemy'): void {
+    const paint = this.mapPaint;
+    if (!paint) {
+      return;
+    }
+    if (kind !== 'own') {
+      this.statusMessage = 'Select one of your own federations.';
+      this.changeDetector.markForCheck();
+      return;
+    }
+    const unit = this.federationUnit(unitId, 'own');
+    if (!unit) {
+      return;
+    }
+    if (this.isFollowPaint()) {
+      if (paint.followerId === null) {
+        if ((paint.mode === 'order' || paint.mode === 'formation') && !this.choiceAllowed(unit, paint.mode, paint.value)) {
+          this.statusMessage = this.choiceRejectedMessage(unit, paint.mode, paint.value);
+          this.changeDetector.markForCheck();
+          return;
+        }
+        this.writeField(unitId, paint.mode, paint.value);
+        this.mapPaint = { ...paint, followerId: unitId };
+        this.statusMessage = this.mapPaintPrompt();
+        this.changeDetector.markForCheck();
+        return;
+      }
+      if (!this.isLeaderFederation(paint.followerId, unitId)) {
+        this.statusMessage =
+          unitId === paint.followerId
+            ? `Federation ${paint.followerId} cannot follow itself.`
+            : 'Select one of your own federations to follow.';
+        this.changeDetector.markForCheck();
+        return;
+      }
+      this.writeField(paint.followerId, paint.mode === 'altOrder' ? 'altAdditionalOrder' : 'additionalOrder', unitId);
+      this.mapPaint = { ...paint, followerId: null };
+      this.statusMessage = `Federation ${paint.followerId} has ${paint.value} - ${orderHelp(paint.value).name} ${unitId}. ${this.mapPaintPrompt()}`;
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if ((paint.mode === 'order' || paint.mode === 'formation') && !this.choiceAllowed(unit, paint.mode, paint.value)) {
+      this.statusMessage = this.choiceRejectedMessage(unit, paint.mode, paint.value);
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (!this.fieldValueAllowed(paint.mode, paint.value, unitId)) {
+      this.statusMessage = this.fieldInvalidMessage(paint.mode);
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.writeField(unitId, paint.mode, paint.value);
+    this.statusMessage = `Saved ${this.fieldLabel(paint.mode)} ${this.displayFieldValue(paint.mode, paint.value)} on federation ${unitId}. ${this.mapPaintPrompt()}`;
+    this.changeDetector.markForCheck();
+  }
+
+  private isFollowPaint(): boolean {
+    const paint = this.mapPaint;
+    return !!paint && (paint.mode === 'order' || paint.mode === 'altOrder') && this.isFollowOrder(paint.value);
+  }
+
+  private startFollowPick(unitId: number, order: number, alternative: boolean): void {
+    this.valueEntry = null;
+    this.valueAction = null;
+    this.valuePaint = null;
+    this.followPick = { unitId, order, alternative };
+    this.statusMessage = this.followPickPrompt();
+    this.changeDetector.markForCheck();
+  }
+
+  private chooseFollowLeader(leaderId: number, kind: 'own' | 'enemy'): void {
+    const pick = this.followPick;
+    if (!pick) {
+      return;
+    }
+    if (kind !== 'own' || !this.isLeaderFederation(pick.unitId, leaderId)) {
+      this.statusMessage =
+        leaderId === pick.unitId
+          ? `Federation ${pick.unitId} cannot follow itself.`
+          : 'Select one of your own federations to follow.';
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.writeField(pick.unitId, pick.alternative ? 'altAdditionalOrder' : 'additionalOrder', leaderId);
+    this.followPick = null;
+    this.statusMessage = `Federation ${pick.unitId} has ${pick.order} - ${orderHelp(pick.order).name} ${leaderId}.`;
+    this.changeDetector.markForCheck();
+  }
+
+  private orderChoiceDescription(code: number, unitId: number): string {
+    const name = orderHelp(code).name;
+    if (!this.isFollowOrder(code) || this.fieldValue(unitId, 'order') !== code) {
+      return name;
+    }
+    const leader = this.fieldValue(unitId, 'additionalOrder');
+    return leader === null ? name : `${name} ${leader}`;
+  }
+
+  private isFollowOrder(order: number | null): boolean {
+    return order !== null && ((order >= 41 && order <= 48) || (order >= 51 && order <= 58));
+  }
+
+  private isLeaderFederation(unitId: number, leaderId: number): boolean {
+    return leaderId !== unitId && !!this.federationUnit(leaderId, 'own');
+  }
+
+  private choiceAllowed(unit: FederationUnit, mode: 'order' | 'formation', value: number): boolean {
+    if (!this.fieldValueAllowed(mode, value)) {
+      return false;
+    }
+    if (mode === 'order') {
+      return value < 36 || value > 39 || unit.troopCode.trim().toLowerCase() === 'pi';
+    }
+    if (value === 0) {
+      return true;
+    }
+    if (this.columnFormationOnly(unit)) {
+      return value === 1;
+    }
+    const rule = this.rules.getBattalionRuleByShortName(this.selectedArmy?.name, unit.troopCode);
+    const token = this.formationChoiceToken(value);
+    return !rule || !token || rule.formations.includes(token);
+  }
+
+  private formationChoiceToken(value: number): 'Co' | 'Li' | 'Sk' | 'Sq' | null {
+    if (value === 1) {
+      return 'Co';
+    }
+    if (value === 2) {
+      return 'Li';
+    }
+    if (value === 3) {
+      return 'Sk';
+    }
+    if (value === 4) {
+      return 'Sq';
+    }
+    return null;
+  }
+
+  private formationChoiceName(value: number): string {
+    if (value === 0) {
+      return 'Stays 0';
+    }
+    if (value === 1) {
+      return 'Column';
+    }
+    if (value === 2) {
+      return 'Line';
+    }
+    if (value === 3) {
+      return 'Skirmish';
+    }
+    return 'Square';
+  }
+
+  private choiceRejectedMessage(unit: FederationUnit, mode: 'order' | 'formation', value: number): string {
+    if (mode === 'order' && value >= 36 && value <= 39) {
+      return `Federation ${unit.id} ${unit.troopCode} cannot use ${orderHelp(value).name}. That order is for pioneers.`;
+    }
+    if (mode === 'formation') {
+      return `Federation ${unit.id} ${unit.troopCode} cannot use ${this.formationChoiceName(value)}.`;
+    }
+    return this.fieldInvalidMessage(mode);
+  }
+
+  private beginValueEdit(unitId: number, detail: number, mode: EditableChipMode | null = this.editableChipMode()): boolean {
     if (!mode) {
       return false;
     }
@@ -2814,6 +3192,10 @@ export class App {
     }
     this.selectFederation(unitId, 'own');
     const current = this.fieldValue(unitId, mode);
+    if ((mode === 'order' || mode === 'altOrder') && current !== null && this.isFollowOrder(current)) {
+      this.startFollowPick(unitId, current, mode === 'altOrder');
+      return true;
+    }
     if (current === null) {
       if (this.valuePaint?.mode === mode) {
         const nextValue = this.valuePaint.increment ? this.valuePaint.value + 1 : this.valuePaint.value;
@@ -2841,13 +3223,20 @@ export class App {
     draft: string,
     fresh: boolean,
     unitIds: number[] | null = null,
+    paint = false,
   ): void {
-    this.valueEntry = { unitId, mode, draft, error: '', hint: this.fieldHint(mode), fresh, unitIds };
+    this.valueEntry = { unitId, mode, draft, error: '', hint: this.fieldHint(mode), fresh, unitIds, paint };
   }
 
   private editableChipMode(): EditableChipMode | null {
-    switch (this.chipDisplayMode) {
-      case 'battalionGroup':
+    if (this.chipDisplayMode === 'battalionGroup') {
+      return 'battalionGroup';
+    }
+    return this.settingChipMode(this.chipDisplayMode);
+  }
+
+  private settingChipMode(mode: (typeof this.chipDisplayModes)[number]['value']): EditableChipMode | null {
+    switch (mode) {
       case 'startAttack':
       case 'order':
       case 'additionalOrder':
@@ -2856,7 +3245,7 @@ export class App {
       case 'altOrder':
       case 'altAdditionalOrder':
       case 'altFormation':
-        return this.chipDisplayMode;
+        return mode;
       default:
         return null;
     }
@@ -2971,7 +3360,7 @@ export class App {
     return Number(text);
   }
 
-  private fieldValueAllowed(mode: EditableChipMode, value: number): boolean {
+  private fieldValueAllowed(mode: EditableChipMode, value: number, unitId: number | null = null): boolean {
     switch (mode) {
       case 'battalionGroup':
         return value >= 0 && value <= 110;
@@ -2981,14 +3370,35 @@ export class App {
       case 'altOrder':
         return this.orderCodes.has(value);
       case 'additionalOrder':
+        return this.additionalOrderAllowed(unitId, 'order', value);
       case 'altAdditionalOrder':
-        return this.additionalOrderCodes.has(value);
+        return this.additionalOrderAllowed(unitId, 'altOrder', value);
       case 'formation':
       case 'altFormation':
         return this.formationCodes.has(value);
       case 'altCondition':
         return this.conditionCodes.has(value);
     }
+  }
+
+  private paintDraftAllowed(mode: EditableChipMode, value: number | null): boolean {
+    if (value === null) {
+      return false;
+    }
+    if (mode === 'additionalOrder' || mode === 'altAdditionalOrder') {
+      return this.additionalOrderCodes.has(value) || (value >= 1 && value <= 110);
+    }
+    return this.fieldValueAllowed(mode, value);
+  }
+
+  private additionalOrderAllowed(unitId: number | null, orderMode: 'order' | 'altOrder', value: number): boolean {
+    if (this.additionalOrderCodes.has(value)) {
+      return true;
+    }
+    if (unitId === null) {
+      return false;
+    }
+    return this.isFollowOrder(this.fieldValue(unitId, orderMode)) && this.isLeaderFederation(unitId, value);
   }
 
   protected fieldLabel(mode: EditableChipMode): string {
@@ -3140,6 +3550,8 @@ export class App {
     this.valuePaint = null;
     this.chipModeMenu = null;
     this.coordinateClearMenu = null;
+    this.followPick = null;
+    this.mapPaint = null;
     this.clearDeploySelection();
     this.clearMapFederationSelection();
     this.clearMapSelectMark();
@@ -3719,6 +4131,14 @@ export class App {
   @HostListener('document:keydown', ['$event'])
   @HostListener('document:keyup', ['$event'])
   protected onDeployPreviewKey(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && event.type === 'keydown' && this.followPick) {
+      this.cancelFollowPick();
+      return;
+    }
+    if (event.key === 'Escape' && event.type === 'keydown' && this.mapPaint) {
+      this.stopMapPaint();
+      return;
+    }
     if (event.key !== 'Shift') {
       return;
     }
@@ -4637,6 +5057,8 @@ export class App {
     this.valueAction = null;
     this.valuePaint = null;
     this.chipModeMenu = null;
+    this.followPick = null;
+    this.mapPaint = null;
     this.parsedTurn.armies.forEach((army) => {
       this.sidePlans[army.side] = this.seedPlanFromTurn(army.side, army);
       this.sidePlanSource[army.side] = 'seed';

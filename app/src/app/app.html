@@ -50,27 +50,57 @@
       </div>
     </div>
   }
+  @if (followPick) {
+    <div class="follow-pick" role="status">
+      <p>{{ followPickPrompt() }}</p>
+      <button type="button" (click)="cancelFollowPick()">Cancel</button>
+    </div>
+  }
+  @if (mapPaint) {
+    <div class="follow-pick" role="status">
+      <p>{{ mapPaintPrompt() }}</p>
+      <button type="button" (click)="cancelMapPaint()">Cancel</button>
+    </div>
+  }
   @if (valueEntry) {
     <div class="warning-backdrop">
-      <div class="warning-dialog" role="dialog" aria-label="Enter a value">
+      <div class="warning-dialog" role="dialog" [attr.aria-label]="choiceListOpen() ? (valueEntry.mode === 'order' ? 'Orders' : 'Formations') : 'Enter a value'">
         <p>
-          @if (valueEntry.unitIds?.length) {
+          @if (valueEntry.paint) {
+            {{ fieldLabel(valueEntry.mode) }} to paint
+          } @else if (valueEntry.unitIds?.length) {
             {{ fieldLabel(valueEntry.mode) }} for {{ valueEntry.unitIds.length }} selected federations
           } @else {
             {{ fieldLabel(valueEntry.mode) }} for federation {{ valueEntry.unitId }}
           }
         </p>
-        <p>{{ valueEntry.hint }}</p>
-        <form (submit)="confirmValueEntry($event)">
-          <input name="chipValueDraft" [(ngModel)]="valueEntry.draft" autocomplete="off" autofocus />
-          @if (valueEntry.error) {
-            <p class="error">{{ valueEntry.error }}</p>
-          }
-          <div class="warning-actions">
-            <button type="submit">Save</button>
-            <button type="button" (click)="valueEntry = null">Cancel</button>
+        @if (choiceListOpen()) {
+          <div class="choice-picker">
+            @for (option of choiceOptions(); track option.value) {
+              <button
+                type="button"
+                [class.active]="choiceOptionActive(option.value)"
+                (click)="chooseChoiceValue(option.value)"
+              >
+                <b>{{ option.code }}</b>
+                <span>{{ option.description }}</span>
+              </button>
+            }
           </div>
-        </form>
+          <button type="button" (click)="valueEntry = null">Cancel</button>
+        } @else {
+          <p>{{ valueEntry.hint }}</p>
+          <form (submit)="confirmValueEntry($event)">
+            <input name="chipValueDraft" [(ngModel)]="valueEntry.draft" autocomplete="off" autofocus />
+            @if (valueEntry.error) {
+              <p class="error">{{ valueEntry.error }}</p>
+            }
+            <div class="warning-actions">
+              <button type="submit">Save</button>
+              <button type="button" (click)="valueEntry = null">Cancel</button>
+            </div>
+          </form>
+        }
       </div>
     </div>
   }
@@ -78,7 +108,9 @@
     <div class="warning-backdrop">
       <div class="warning-dialog" role="dialog" aria-label="Federation settings">
         <p>
-          @if (chipModeMenu.group) {
+          @if (chipModeMenu.paint) {
+            Paint settings
+          } @else if (chipModeMenu.group) {
             Settings for all selected feds
           } @else {
             Settings for federation {{ chipModeMenu.unitId }}
@@ -110,7 +142,7 @@
         @if (valueAction.fresh) {
           <button type="button" class="sim-choice" (click)="keepEnteredValue()">Keep entered value</button>
         }
-        @if (valueAction.mode !== 'battalionGroup') {
+        @if (valueAction.mode !== 'battalionGroup' && !followOrderValue()) {
           <button type="button" class="sim-choice" (click)="paintSameValue()">Paint same value</button>
           <button type="button" class="sim-choice" (click)="paintValueToAll()">Paint value to all</button>
           <button type="button" class="sim-choice" (click)="paintValueToSameType()">Paint value to all {{ valueActionType() }}</button>

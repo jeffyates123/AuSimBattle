@@ -78,8 +78,10 @@ describe('TurnParserService battlefield', () => {
     expect(battle.mapCells).toHaveLength(45 * 40);
     expect(battle.mapCells[0]?.token).toBe('.2');
     const denmark = battle.armies.find((army) => army.side === 'A');
-    expect(denmark?.units.find((unit) => unit.id === 1)).toMatchObject({ troopCode: 'GR', effectiveness: 8 });
+    expect(denmark?.units.find((unit) => unit.id === 1)).toMatchObject({ troopCode: 'GR', effectiveness: 8, men: 3200 });
+    expect(denmark?.units.find((unit) => unit.id === 5)?.men).toBe(3014);
     expect(denmark?.units.find((unit) => unit.id === 9)?.effectiveness).toBe(8.5);
+    expect(denmark?.units.find((unit) => unit.id === 9)?.men).toBe(2823);
     expect(denmark?.units.find((unit) => unit.id === 10)?.effectiveness).toBe(8.7);
     expect(denmark?.units.find((unit) => unit.id === 22)?.effectiveness).toBe(9.2);
   });
@@ -90,7 +92,7 @@ describe('TurnParserService battlefield', () => {
     const holland = battle.armies.find((army) => army.name === 'Holland');
     const portugal = battle.armies.find((army) => army.name === 'Kingdom of Portugal');
 
-    expect(holland?.units.find((unit) => unit.id === 1)).toMatchObject({ troopCode: 'Mu', effectiveness: 6 });
+    expect(holland?.units.find((unit) => unit.id === 1)).toMatchObject({ troopCode: 'Mu', effectiveness: 6, men: 1584 });
     expect(holland?.units.find((unit) => unit.id === 46)?.effectiveness).toBe(4);
     expect(portugal?.units.find((unit) => unit.id === 9)?.effectiveness).toBe(5.5);
     expect(portugal?.units.find((unit) => unit.id === 28)?.effectiveness).toBe(3.5);

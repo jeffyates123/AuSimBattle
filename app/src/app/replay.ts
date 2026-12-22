@@ -777,7 +777,7 @@ export class ReplayComponent implements OnDestroy {
       { label: 'Order', value: String(unit.order) },
       { label: 'Formation', value: this.formationLabel(unit) || '—' },
       { label: 'TS', value: specs || '—' },
-      { label: 'Men', value: String(unit.men) },
+      { label: 'Headcount', value: String(unit.men) },
       { label: 'Army', value: unit.armyName },
     ];
   }

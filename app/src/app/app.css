@@ -332,6 +332,45 @@ input[type='date'] {
   overflow: hidden;
 }
 
+.follow-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: #1c2433;
+  border: 1px solid #c9a227;
+}
+
+.follow-pick p {
+  margin: 0;
+}
+
+.choice-picker {
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0 0 12px;
+}
+
+.choice-picker button {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 5px 8px;
+  text-align: left;
+}
+
+.choice-picker button b {
+  min-width: 28px;
+}
+
+.choice-picker button.active {
+  background: #c9a227;
+  color: #1b1404;
+  border-color: #c9a227;
+}
+
 .army-quick-select {
   justify-self: start;
   display: flex;
@@ -479,7 +518,7 @@ input[type='date'] {
 
 .army-chip-modes {
   display: grid;
-  grid-template-columns: repeat(2, 48px);
+  grid-template-columns: 48px;
   gap: 2px 4px;
 }
 
@@ -903,11 +942,11 @@ span.chip-mode-value {
 }
 
 .unit-card.army-a-chip.troop-cavalry {
-  background: #ef5350;
+  background: #ff8a80;
 }
 
 .unit-card.army-a-chip.troop-artillery {
-  background: #8e0000;
+  background: #5c0000;
 }
 
 .unit-card.army-b-chip {
@@ -916,11 +955,11 @@ span.chip-mode-value {
 }
 
 .unit-card.army-b-chip.troop-cavalry {
-  background: #42a5f5;
+  background: #64b5f6;
 }
 
 .unit-card.army-b-chip.troop-artillery {
-  background: #0d47a1;
+  background: #082a5e;
 }
 
 .chip-text {

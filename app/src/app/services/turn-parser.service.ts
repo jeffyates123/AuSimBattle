@@ -311,18 +311,18 @@ export class TurnParserService {
           continue;
         }
 
-        const entryRegex = /(\d+)\s+([A-Za-z]{2})(?:\s+(?:(?:\d+|-)\s+(?:\d+|---)\s+){4}(\d+),(\d+))?/g;
+        const entryRegex = /(\d+)\s+([A-Za-z]{2})(?:\s+((?:(?:\d+|-)\s+(?:\d+|---)\s+){4})(\d+),(\d+))?/g;
         let match = entryRegex.exec(trimmed);
         while (match) {
           const id = Number(match[1]);
           if (!units.has(id)) {
-            const effectiveness = match[3] === undefined ? null : Number(`${match[3]}.${match[4]}`);
+            const effectiveness = match[4] === undefined ? null : Number(`${match[4]}.${match[5]}`);
             units.set(id, {
               id,
               troopCode: match[2],
               effectiveness: Number.isFinite(effectiveness) ? effectiveness : null,
               formationCode: null,
-              men: null,
+              men: this.federationMen(match[3]),
               morale: null,
               start: null,
             });
@@ -333,6 +333,21 @@ export class TurnParserService {
     }
 
     return [...units.values()].sort((a, b) => a.id - b.id);
+  }
+
+  private federationMen(battalions: string | undefined): number | null {
+    if (!battalions) {
+      return null;
+    }
+    let total = 0;
+    let found = false;
+    for (const pair of battalions.matchAll(/(?:(\d+)|-)\s+(?:(\d+)|---)/g)) {
+      if (pair[2] !== undefined) {
+        total += Number(pair[2]);
+        found = true;
+      }
+    }
+    return found ? total : null;
   }
 
   private battleSectionEnd(lines: string[], headerLine: number, simNumber: number): number {

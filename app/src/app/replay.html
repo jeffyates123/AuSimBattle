@@ -63,7 +63,7 @@
           class="mode-toggle"
           [class.active]="rangeOn"
           [attr.aria-pressed]="rangeOn"
-          title="Show the maximum firing range of each army. Hover a federation for its firing range and march."
+          title="RG shows firing range and march.&#10;Red line: army A firing range.&#10;Blue line: army B firing range.&#10;Dashed orange line: how far that army can march from where they are now.&#10;Hover a federation to show only that federation:&#10;Light red or blue box: that federation's current firing range.&#10;Dashed light red or blue box: firing range from where it stood when the bound started.&#10;Bright squares: hidden by line of sight.&#10;Solid gold line: that federation's march this bound."
           (click)="toggleRange()"
         >RG</button>
         <button
@@ -187,16 +187,18 @@
           <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
         }
         @for (border of marchBorders(); track border.key) {
-          <path [attr.d]="border.d" fill="none" stroke="#f9a825" stroke-width="4" stroke-linejoin="miter" stroke-linecap="square" />
+          <path class="march-army-halo" [attr.d]="border.d" fill="none" stroke="#212121" stroke-width="7" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="10 6" />
+          <path class="march-army" [attr.d]="border.d" fill="none" stroke="#ff6d00" stroke-width="3.5" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="10 6" />
         }
         @if (hoverMarch(); as march) {
-          <path [attr.d]="march" fill="none" stroke="#f9a825" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
+          <path class="march-unit-halo" [attr.d]="march" fill="none" stroke="#212121" stroke-width="8" stroke-linejoin="miter" stroke-linecap="square" />
+          <path class="march-unit" [attr.d]="march" fill="none" stroke="#ffca28" stroke-width="4.5" stroke-linejoin="miter" stroke-linecap="square" />
         }
         @for (line of rangeLines(); track line.key) {
           <rect [attr.x]="line.x" [attr.y]="line.y" [attr.width]="line.w" [attr.height]="line.h" fill="none" [attr.stroke]="line.color" stroke-width="2" [attr.stroke-dasharray]="line.estimate ? '8 6' : null" />
         }
         @for (square of blockedRangeSquares(); track square.key) {
-          <rect [attr.x]="square.x" [attr.y]="square.y" [attr.width]="square.w" [attr.height]="square.h" fill="rgba(40, 40, 40, 0.4)" />
+          <rect [attr.x]="square.x" [attr.y]="square.y" [attr.width]="square.w" [attr.height]="square.h" fill="rgba(255, 255, 255, 0.48)" />
         }
         @if (hoverRange(); as hover) {
           <rect [attr.x]="hover.x" [attr.y]="hover.y" [attr.width]="hover.w" [attr.height]="hover.h" fill="none" [attr.stroke]="hover.color" stroke-width="5" />

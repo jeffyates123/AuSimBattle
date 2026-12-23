@@ -89,10 +89,22 @@ describe('march reach', () => {
     expect(has(squares, 6, 4)).toBe(false);
   });
 
-  it('cuts the budget for a retreat and stops a fire order', () => {
-    expect(marchBudget(10, 34, 60)).toBe(6);
-    expect(marchBudget(10, 32, 60)).toBe(0);
-    expect(marchBudget(10, 11, 60)).toBe(10);
-    expect(marchBudget(null, 11, 60)).toBe(0);
+  it('keeps the full movement budget, including a missing value as zero', () => {
+    expect(marchBudget(8)).toBe(8);
+    expect(marchBudget(6)).toBe(6);
+    expect(marchBudget(null)).toBe(0);
+  });
+
+  it('gives a fleeing federation two half-rounds at the fleeing percent', () => {
+    expect(marchBudget(18, true, 60)).toBe(20);
+    expect(marchBudget(8, true, 60)).toBe(8);
+    expect(marchBudget(8, false, 60)).toBe(8);
+  });
+
+  it('lets a rifleman with 8 movement points reach 4 clear squares', () => {
+    const squares = reachableSquares(4, 4, marchBudget(8), 'infantry', field(), costs);
+    expect(has(squares, 8, 4)).toBe(true);
+    expect(has(squares, 4, 8)).toBe(true);
+    expect(has(squares, 1, 4)).toBe(true);
   });
 });

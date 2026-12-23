@@ -1,0 +1,33 @@
+# Replay trade-offs
+
+The replay is the screen that loads a results turn and steps through initial deployment and each battle round.
+
+## Load
+
+A results file supplies the rounds. The previous month’s setup supplies the battlefield. If that setup is missing, the replay still runs on a blank field of the same size.
+
+When a results file holds more than one battle, the screen asks which battle to show.
+
+## Map and chips
+
+Chips use the same army colours and troop tints as the planner. **No**, **Ty**, **EF**, **Ord**, and **Form** change the chip text. Flight prints as flight.
+
+**Hide**, **Tips**, **Help**, and **RG** match the planner where the replay can support them. Combat marks show who is firing, who is fired on, and who is in hand-to-hand, either for the hovered federation or for every federation.
+
+## Range and march
+
+**RG** draws current army firing range and a dashed orange army march from where the federations are now. Hover hides those army lines and shows only that federation: current range, a dashed range from the bound start, bright hidden squares, and a solid gold march from the bound start.
+
+Army march follows the current round so it stays with the chips. Hover march stays on the bound start so the player can compare where the federation could have gone with where it went.
+
+A federation in flight uses 60 percent of its movement points in each half-round, so the round budget is twice that half-round amount. The overlay still uses ordinary any-direction reach. It does not force flight to move only backward.
+
+The replay map does not mark placed entrenchments, so those squares use the ordinary terrain cost.
+
+## Help
+
+Help starts off. With Help on, click a federation to see the order and formation from the current round. The results listing does not print additional orders or destinations, so the panel cannot show those.
+
+## What this screen does not do
+
+The replay does not edit orders. It does not write a SIM sheet. It does not invent additional orders that the results turn never printed.

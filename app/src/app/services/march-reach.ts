@@ -26,29 +26,24 @@ export interface MarchTerrain {
   entrenched: boolean;
 }
 
-/** Fire, dig, and build orders keep the federation on its square. */
-export const STATIONARY_ORDER_CODES = new Set([32, 33, 36, 37]);
-
-/** Retreat orders use the fleeing movement percent from the rules. */
-export const RETREAT_ORDER_CODES = new Set([13, 34]);
-
 const NEIGHBORS: Array<[number, number]> = [
   [-1, -1], [0, -1], [1, -1],
   [-1, 0], [1, 0],
   [-1, 1], [0, 1], [1, 1],
 ];
 
-export function marchBudget(movement: number | null, order: number | null, fleeingPercent: number): number {
+/**
+ * Full simulated-battle movement for one round.
+ * A federation in flight moves at the fleeing percent in each half-round.
+ */
+export function marchBudget(movement: number | null, fleeing = false, fleeingPercent = 60): number {
   if (!movement || movement < 1) {
     return 0;
   }
-  if (order !== null && STATIONARY_ORDER_CODES.has(order)) {
-    return 0;
+  if (!fleeing) {
+    return movement;
   }
-  if (order !== null && RETREAT_ORDER_CODES.has(order)) {
-    return Math.floor((movement * fleeingPercent) / 100);
-  }
-  return movement;
+  return Math.floor((movement * fleeingPercent) / 100) * 2;
 }
 
 export function reachableSquares(

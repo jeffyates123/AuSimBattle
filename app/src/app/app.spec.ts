@@ -106,7 +106,7 @@ describe('App', () => {
       chooseChoiceValue(value: number): void;
       chipText(unit: { id: number }): string;
       selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
-      valueEntry: { draft: string; error: string } | null;
+      valueEntry: { draft: string; error: string; mode?: string; forOrder?: number } | null;
       valueAction: { unitId: number; mode: string; value: number; fresh?: boolean } | null;
       federationOrders: Map<number, FederationOrder>;
       statusMessage: string;
@@ -143,9 +143,12 @@ describe('App', () => {
     expect(app.statusMessage).toContain('not a valid order');
 
     app.chooseChoiceValue(11);
-    expect(app.valueEntry).toBeNull();
-    expect(app.valueAction).toEqual({ unitId: 2, mode: 'order', value: 11, fresh: false });
     expect(app.federationOrders.get(2)?.primary.order).toBe(11);
+    expect(app.valueEntry).toEqual(expect.objectContaining({ unitId: 2, mode: 'additionalOrder', forOrder: 11 }));
+    app.chooseChoiceValue(0);
+    expect(app.valueEntry).toEqual(expect.objectContaining({ unitId: 2, mode: 'formation' }));
+    expect(app.valueAction).toBeNull();
+    expect(app.federationOrders.get(2)?.primary.additionalOrder).toBe(0);
     expect(app.chipDisplayMode).toBe('startAttack');
     const second = app.selectedArmy!.units.find((unit) => unit.id === 2)!;
     expect(app.chipText(second)).toBe('0');
@@ -946,7 +949,10 @@ describe('App', () => {
       chipModeMenu: { unitId: number; group?: boolean } | null;
       valueEntry: { draft: string; mode: string; unitIds: number[] | null } | null;
       chooseChoiceValue(value: number): void;
+      choiceOptions(): Array<{ value: number }>;
+      cancelValueEntry(): void;
       valueAction: unknown;
+      selectedMapFederations: number[];
       setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
       selectedArmySide: 'A' | 'B';
       federationOrders: Map<number, FederationOrder>;
@@ -991,16 +997,28 @@ describe('App', () => {
     expect(app.federationOrders.get(1)?.primary.order).toBe(11);
     expect(app.federationOrders.get(2)?.primary.order).toBe(11);
     expect(app.federationOrders.get(3)?.primary.order).toBe(0);
+    expect(app.valueEntry).toEqual(expect.objectContaining({ mode: 'additionalOrder', forOrder: 11, unitIds: [1, 2] }));
+    app.chooseChoiceValue(0);
+    expect(app.federationOrders.get(1)?.primary.additionalOrder).toBe(0);
+    expect(app.federationOrders.get(2)?.primary.additionalOrder).toBe(0);
+    expect(app.valueEntry).toEqual(expect.objectContaining({ mode: 'formation', unitIds: [1, 2] }));
 
     app.federationOrders.get(1)!.primary.order = 0;
     app.federationOrders.get(2)!.primary.order = 0;
+    app.cancelValueEntry();
+    app.selectedMapFederations = [];
     app.onChipClick(click, 1, 'own');
     app.onCellClick(shift, zone.minX + 1, zone.minY);
     app.onChipContextMenu(new MouseEvent('contextmenu'), 1, 'own');
     app.chooseChipModeMenu('order');
     app.chooseChoiceValue(55);
     expect(app.federationOrders.get(1)?.primary.order).toBe(55);
-    expect(app.federationOrders.get(2)?.primary.order).toBe(0);
+    expect(app.federationOrders.get(2)?.primary.order).toBe(55);
+    expect(app.valueEntry).toEqual(expect.objectContaining({ mode: 'additionalOrder', forOrder: 55, unitIds: [1, 2] }));
+    expect(app.choiceOptions().some((option) => option.value === 1)).toBe(true);
+    app.chooseChoiceValue(1);
+    expect(app.federationOrders.get(1)?.primary.additionalOrder ?? null).not.toBe(1);
+    expect(app.federationOrders.get(2)?.primary.additionalOrder).toBe(1);
   });
 
   it('deploys a drag-selected group in XY and destination modes and clears outside actions', async () => {
@@ -1244,7 +1262,7 @@ describe('App', () => {
     expect(app.selectedModeEditable('order')).toBe(false);
   });
 
-  it('shows stacked chips on a shared destination and expands zoom to both setup zones after opponent deploys', async () => {
+  it('shows stacked chips on a shared destination and zooms to a chosen rectangle', async () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
       onTurnFileSelected(event: Event): Promise<void>;
@@ -1258,7 +1276,10 @@ describe('App', () => {
         coord: { x: number; y: number } | null,
       ): void;
       toggleMapZoom(): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
       visibleRows(): Array<Array<{ x: number; y: number }>>;
+      visibleColumns(): number[];
+      zoomPressed(): boolean;
       selectedArmy: { units: Array<{ id: number }> } | null;
       cellChips(x: number, y: number): Array<{ unit: { id: number }; kind: 'own' | 'enemy' }>;
     };
@@ -1274,12 +1295,15 @@ describe('App', () => {
     app.selectChipMode('destination1');
 
     app.toggleMapZoom();
-    const rowsBefore = app.visibleRows().length;
-    expect(rowsBefore).toBe(11);
+    expect(app.zoomPressed()).toBe(true);
+    expect(app.visibleRows().length).toBe(40);
+    app.onCellClick(click, 12, 4);
+    app.onCellClick(click, 16, 8);
+    expect(app.visibleRows().length).toBe(5);
+    expect(app.visibleColumns()).toEqual([12, 13, 14, 15, 16]);
 
     app.onArmySelected('Army B');
-    const rowsAfter = app.visibleRows().length;
-    expect(rowsAfter).toBeGreaterThan(rowsBefore);
+    expect(app.visibleRows().length).toBe(5);
 
     const firstB = app.selectedArmy!.units[0]!;
     app.writeCoordinate(firstB.id, 'destination1', { x: 20, y: 20 });
@@ -1314,6 +1338,19 @@ describe('App', () => {
     expect(handoff.launch?.mainTerrain).toBe('B');
     expect(handoff.launch?.mapCells?.length).toBe(1800);
     expect(handoff.resultsText).toContain('Initial Deployment');
+    const planner = fixture.componentInstance as unknown as {
+      cellChips(x: number, y: number): Array<{ unit: { id: number; men: number | null }; kind: 'own' | 'enemy' }>;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own' | 'enemy'): void;
+      selectChipMode(mode: 'order' | 'shortName'): void;
+      selectedModeValue(mode: 'order'): string;
+      selectedModeEditable(mode: 'order'): boolean;
+    };
+    const enemyChip = planner.cellChips(30, 34).find((chip) => chip.kind === 'enemy' && chip.unit.id === 1);
+    expect(enemyChip?.unit.men).toBe(3043);
+    planner.selectChipMode('order');
+    planner.onChipClick(new MouseEvent('click'), 1, 'enemy');
+    expect(planner.selectedModeValue('order')).toBe('32');
+    expect(planner.selectedModeEditable('order')).toBe(false);
 
     const replayFixture = TestBed.createComponent(ReplayComponent);
     await replayFixture.whenStable();
@@ -1358,7 +1395,18 @@ describe('App', () => {
     expect(replayRange).toBeTruthy();
     replayRange.click();
     replayFixture.detectChanges();
-    expect(replayFixture.nativeElement.querySelector('path[stroke="#f9a825"]')).toBeTruthy();
+    expect(replayFixture.nativeElement.querySelector('path.march-unit')).toBeTruthy();
+    expect(replayFixture.nativeElement.querySelector('path.march-army')).toBeNull();
+    (replayFixture.componentInstance as unknown as { clearHover(): void }).clearHover();
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('path.march-army')).toBeTruthy();
+    expect(replayFixture.nativeElement.querySelector('path.march-unit')).toBeNull();
+    const initialArmyMarch = [...replayFixture.nativeElement.querySelectorAll('path.march-army')]
+      .map((path) => (path as SVGPathElement).getAttribute('d'))
+      .join('|');
+    expect(replayRange.title).toContain('Solid gold line');
+    expect(replayRange.title).toContain('Dashed orange line');
+    expect(replayRange.title).toContain('Bright squares');
     expect(replayFixture.nativeElement.querySelector('.order-help')).toBeNull();
     const help = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Help',
@@ -1387,6 +1435,13 @@ describe('App', () => {
     const replaySteps = replayFixture.componentInstance as unknown as { step(delta: number): void };
     replaySteps.step(moved!.frameIndex);
     replayFixture.detectChanges();
+    (replayFixture.componentInstance as unknown as { clearHover(): void }).clearHover();
+    replayFixture.detectChanges();
+    const laterArmyMarch = [...replayFixture.nativeElement.querySelectorAll('path.march-army')]
+      .map((path) => (path as SVGPathElement).getAttribute('d'))
+      .join('|');
+    expect(laterArmyMarch).toBeTruthy();
+    expect(laterArmyMarch).not.toBe(initialArmyMarch);
     replayView.hoverUnit(moved!.later, new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
     const range = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'RG',
@@ -1421,6 +1476,70 @@ describe('App', () => {
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
     );
     expect(replaySwitch).toBeUndefined();
+  });
+
+  it('keeps an opponent planner placement and fills the rest from the replay', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      applyReplayOpponentDeployment(): void;
+      cellChips(x: number, y: number): Array<{ unit: { id: number }; kind: 'own' | 'enemy' }>;
+      selectChipMode(mode: 'fedNo' | 'formation' | 'destination1'): void;
+      chipText(unit: { id: number }): string;
+      enemyArmy: { units: Array<{ id: number }> } | null;
+      federationOrders: Map<number, FederationOrder>;
+      writeCoordinate(unitId: number, mode: 'destination1', coord: { x: number; y: number }): void;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      turnLoadChoice: { hasDraft: boolean } | null;
+      restoreTurnDraft(): void;
+    };
+    const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([setup], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    const click = new MouseEvent('click');
+    app.onArmySelected('Army B');
+    app.onPaletteUnitClick(click, 1);
+    app.onCellClick(click, 20, 31);
+    app.onArmySelected('Army A');
+
+    const results = readFileSync(resolve(process.cwd(), '../Austerlitz-Sim-Battle-Turns/battle-turns/124D0213.txt'), 'utf8');
+    TestBed.inject(ReplayHandoffService).rememberResults(results, '124D0213.txt');
+    app.applyReplayOpponentDeployment();
+
+    expect(app.cellChips(20, 31).some((chip) => chip.kind === 'enemy' && chip.unit.id === 1)).toBe(true);
+    expect(app.cellChips(30, 34).some((chip) => chip.kind === 'enemy' && chip.unit.id === 1)).toBe(false);
+    expect(app.cellChips(35, 34).some((chip) => chip.kind === 'enemy' && chip.unit.id === 2)).toBe(true);
+    const enemyTwo = app.enemyArmy!.units.find((unit) => unit.id === 2)!;
+    app.selectChipMode('fedNo');
+    expect(app.chipText(enemyTwo)).not.toBe('');
+    app.selectChipMode('formation');
+    expect(app.chipText(enemyTwo)).toBe('Co');
+    app.selectChipMode('destination1');
+    expect(app.cellChips(35, 34).some((chip) => chip.kind === 'enemy' && chip.unit.id === 2)).toBe(true);
+
+    app.onArmySelected('Army B');
+    app.writeCoordinate(2, 'destination1', { x: 21, y: 31 });
+    const draftKeys = Object.keys(localStorage).filter((key) => key.startsWith('ausim.setup.') && key.endsWith('.B'));
+    expect(draftKeys.length).toBeGreaterThan(0);
+
+    const restored = TestBed.createComponent(App);
+    const again = restored.componentInstance as unknown as typeof app;
+    await again.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    if (again.turnLoadChoice?.hasDraft) {
+      again.restoreTurnDraft();
+    }
+    TestBed.inject(ReplayHandoffService).rememberResults(results, '124D0213.txt');
+    again.applyReplayOpponentDeployment();
+    again.onArmySelected('Army B');
+    expect(again.federationOrders.get(2)?.primary.destination1).toEqual({ x: 21, y: 31 });
+
+    app.onChipClick(new MouseEvent('click', { detail: 2 }), 2, 'own');
+    app.onArmySelected('Army A');
+    app.onArmySelected('Army B');
+    expect(app.cellChips(35, 34).some((chip) => chip.kind === 'own' && chip.unit.id === 2)).toBe(false);
   });
 
   it('loads the previous month setup when a replay is opened', async () => {
@@ -1493,6 +1612,8 @@ describe('App', () => {
       onCellClick(event: MouseEvent, x: number, y: number): void;
       hoverFed(unit: { id: number; troopCode: string }, kind: 'own' | 'enemy', event: MouseEvent): void;
       toggleRange(): void;
+      visibleRows(): Array<Array<{ x: number; y: number }>>;
+      visibleColumns(): number[];
       selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
       rangeOn: boolean;
     };
@@ -1509,7 +1630,8 @@ describe('App', () => {
     expect(labels).not.toContain('Fd Range');
     expect(labels).not.toContain('March');
     expect(labels).toContain('Help');
-    expect(labels).toContain('Set-up');
+    expect(labels).toContain('Zoom');
+    expect(labels).not.toContain('Set-up');
 
     const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
     const click = new MouseEvent('click');
@@ -1532,21 +1654,40 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.range-overlay path')).toBeTruthy();
     const fedLine = fixture.nativeElement.querySelector('.range-overlay rect') as SVGRectElement;
     expect(fedLine).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('path[stroke="#f9a825"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('path.march-unit')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('path.march-army')).toBeNull();
+    (app as unknown as { clearFedHover(): void }).clearFedHover();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('path.march-army')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('path.march-unit')).toBeNull();
+    app.hoverFed(unit, 'own', new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
+    fixture.detectChanges();
+    expect(range.title).toContain('Solid gold line');
+    expect(range.title).toContain('Dashed orange line');
+    expect(range.title).toContain('Bright squares');
 
     const tips = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips') as HTMLButtonElement;
     tips.click();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.unit-tip')).toBeNull();
     expect(fixture.nativeElement.querySelector('.range-overlay rect')).toBeTruthy();
-    const setup = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Set-up',
+    const zoom = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Zoom',
     ) as HTMLButtonElement;
-    setup.click();
+    zoom.click();
     fixture.detectChanges();
-    const zoomed = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
-    expect(zoomed).toContain('Battle field');
-    expect(zoomed).not.toContain('Set-up');
+    expect(zoom.classList.contains('active')).toBe(true);
+    expect(zoom.getAttribute('aria-pressed')).toBe('true');
+    expect(fixture.nativeElement.textContent).toContain('Click one corner');
+    app.onCellClick(click, 11, 1);
+    app.onCellClick(click, 13, 3);
+    fixture.detectChanges();
+    expect(app.visibleColumns()).toEqual([11, 12, 13]);
+    expect(app.visibleRows().length).toBe(3);
+    zoom.click();
+    fixture.detectChanges();
+    expect(zoom.classList.contains('active')).toBe(false);
+    expect(app.visibleRows().length).toBe(40);
   });
 
   it('shows order help for the clicked federation only while Help is on', async () => {
@@ -1609,7 +1750,7 @@ describe('App', () => {
       chipLabelMode: string;
       chipText(unit: { id: number; troopCode: string }): string;
       selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
-      valueEntry: { unitId: number; mode: string } | null;
+      valueEntry: { unitId: number; mode: string; forOrder?: number } | null;
       valueAction: { unitId: number; mode: string; value: number; fresh?: boolean } | null;
       placements: Map<number, { x: number; y: number }>;
     };
@@ -1632,13 +1773,19 @@ describe('App', () => {
     expect(app.chipLabelMode).toBe('shortName');
     const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
     expect(app.chipText(unit)).toBe(unit.troopCode);
-    expect(app.valueEntry).toBeNull();
-    expect(app.valueAction).toEqual({ unitId: 9, mode: 'order', value: 11, fresh: false });
+    expect(app.valueEntry).toEqual(expect.objectContaining({ unitId: 9, mode: 'additionalOrder', forOrder: 11 }));
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Paint same value');
-    expect(fixture.nativeElement.textContent).toContain('Change value');
+    const additionalList = fixture.nativeElement.querySelector('.choice-picker') as HTMLElement;
+    expect(additionalList?.textContent).toContain('all troop types');
+    expect(additionalList?.textContent).toContain('artillery');
+    app.chooseChoiceValue(0);
+    expect(app.federationOrders.get(9)?.primary.additionalOrder).toBe(0);
+    expect(app.valueEntry).toEqual(expect.objectContaining({ unitId: 9, mode: 'formation' }));
+    expect(app.valueAction).toBeNull();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Column');
+    expect(fixture.nativeElement.textContent).not.toContain('Paint same value');
 
-    app.valueAction = null;
     app.onChipContextMenu(new MouseEvent('contextmenu'), 9, 'own');
     app.chooseChipModeMenu('formation');
     fixture.detectChanges();
@@ -1659,6 +1806,7 @@ describe('App', () => {
       choiceOptions(): Array<{ value: number; description: string }>;
       federationOrders: Map<number, FederationOrder>;
       followPick: { unitId: number; order: number; alternative: boolean } | null;
+      valueEntry: { mode: string; forOrder?: number } | null;
       valueAction: unknown;
       statusMessage: string;
       placements: Map<number, { x: number; y: number }>;
@@ -1675,19 +1823,21 @@ describe('App', () => {
     expect(app.federationOrders.get(9)?.primary.order).toBe(55);
     expect(app.federationOrders.get(8)?.primary.order ?? 0).not.toBe(55);
     expect(app.valueAction).toBeNull();
-    expect(app.followPick).toEqual({ unitId: 9, order: 55, alternative: false });
+    expect(app.followPick).toBeNull();
+    expect(app.valueEntry).toEqual(expect.objectContaining({ mode: 'additionalOrder', forOrder: 55 }));
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('55 - Swap and follow behind of');
+    expect(app.choiceOptions().some((option) => option.value === 8 && option.description.includes('Follow leading federation 8'))).toBe(true);
+    expect(app.choiceOptions().some((option) => option.value === 9)).toBe(false);
+    expect(fixture.nativeElement.textContent).toContain('Follow leading federation 8');
     expect(fixture.nativeElement.textContent).not.toContain('Paint same value');
 
-    app.onChipClick(new MouseEvent('click'), 9, 'own');
-    expect(app.followPick).toEqual({ unitId: 9, order: 55, alternative: false });
-    expect(app.statusMessage).toContain('cannot follow itself');
+    app.chooseChoiceValue(9);
+    expect(app.federationOrders.get(9)?.primary.additionalOrder ?? null).not.toBe(9);
 
-    app.onChipClick(new MouseEvent('click'), 8, 'own');
-    expect(app.followPick).toBeNull();
+    app.chooseChoiceValue(8);
     expect(app.federationOrders.get(9)?.primary.additionalOrder).toBe(8);
     expect(app.statusMessage).toContain('55 - Swap and follow behind of 8');
+    expect(app.valueEntry).toEqual(expect.objectContaining({ unitId: 9, mode: 'formation' }));
 
     app.onChipContextMenu(new MouseEvent('contextmenu'), 9, 'own');
     app.chooseChipModeMenu('order');
@@ -1728,7 +1878,7 @@ describe('App', () => {
 
     app.chooseChipModeMenu('order');
     app.chooseChoiceValue(55);
-    expect(app.mapPaint).toEqual({ mode: 'order', value: 55, followerId: null });
+    expect(app.mapPaint).toEqual({ mode: 'order', value: 55, followerId: null, additionalOrder: null });
     expect(app.chipDisplayMode).toBe('shortName');
 
     app.onChipClick(new MouseEvent('click'), 9, 'own');
@@ -1746,5 +1896,237 @@ describe('App', () => {
 
     app.onCellClick(new MouseEvent('click'), zone.minX + 4, zone.minY);
     expect(app.mapPaint).toBeNull();
+  });
+
+  it('copies all order fields onto later federations until a click misses a federation', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onChipContextMenu(event: MouseEvent, unitId: number, kind: 'own'): void;
+      startOrderCopyPaint(): void;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      orderCopyPaint: number | null;
+      federationOrders: Map<number, FederationOrder>;
+      placements: Map<number, { x: number; y: number }>;
+      setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
+      selectedArmySide: 'A' | 'B';
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    const zone = app.setupZones[app.selectedArmySide];
+    app.placements.set(8, { x: zone.minX, y: zone.minY });
+    app.placements.set(9, { x: zone.minX + 1, y: zone.minY });
+    const source = app.federationOrders.get(8) ?? {
+      federation: 8,
+      battalionGroup: 8,
+      start: { x: zone.minX, y: zone.minY },
+      primary: {
+        startAttack: 3,
+        order: 11,
+        additionalOrder: 0,
+        formation: 1,
+        destination1: { x: null, y: null },
+        destination2: { x: null, y: null },
+      },
+      alternative: {
+        condition: 12,
+        order: 32,
+        additionalOrder: null,
+        formation: 2,
+        destination1: { x: null, y: null },
+        destination2: { x: null, y: null },
+      },
+    };
+    source.primary.startAttack = 3;
+    source.primary.order = 11;
+    source.primary.additionalOrder = 0;
+    source.primary.formation = 1;
+    source.alternative.condition = 12;
+    source.alternative.order = 32;
+    source.alternative.formation = 2;
+    app.federationOrders.set(8, source);
+
+    app.onChipContextMenu(new MouseEvent('contextmenu'), 8, 'own');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Copy + Paint all orders');
+    app.startOrderCopyPaint();
+    expect(app.orderCopyPaint).toBe(8);
+    app.onChipClick(new MouseEvent('click'), 9, 'own');
+    expect(app.federationOrders.get(9)?.primary.startAttack).toBe(3);
+    expect(app.federationOrders.get(9)?.primary.order).toBe(11);
+    expect(app.federationOrders.get(9)?.primary.additionalOrder).toBe(0);
+    expect(app.federationOrders.get(9)?.primary.formation).toBe(1);
+    expect(app.federationOrders.get(9)?.alternative.condition).toBe(12);
+    expect(app.federationOrders.get(9)?.alternative.order).toBe(32);
+    expect(app.federationOrders.get(9)?.alternative.formation).toBe(2);
+    app.onCellClick(new MouseEvent('click'), zone.minX + 3, zone.minY);
+    expect(app.orderCopyPaint).toBeNull();
+  });
+
+  it('does not copy an additional order when the paired order cannot be used', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      orderCopyPaint: number | null;
+      federationOrders: Map<number, FederationOrder>;
+      placements: Map<number, { x: number; y: number }>;
+      selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
+      setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
+      selectedArmySide: 'A' | 'B';
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    (app as unknown as { onArmySelected(army: string): void }).onArmySelected('Army B');
+    const pioneer = app.selectedArmy!.units.find((unit) => unit.troopCode.trim().toLowerCase() === 'pi')!;
+    const infantry = app.selectedArmy!.units.find((unit) => unit.troopCode.trim().toLowerCase() !== 'pi')!;
+    const zone = app.setupZones[app.selectedArmySide];
+    app.placements.set(pioneer.id, { x: zone.minX, y: zone.minY });
+    app.placements.set(infantry.id, { x: zone.minX + 1, y: zone.minY });
+    const blank = (id: number): FederationOrder => ({
+      federation: id,
+      battalionGroup: id,
+      start: { x: zone.minX, y: zone.minY },
+      primary: {
+        startAttack: 0,
+        order: 0,
+        additionalOrder: null,
+        formation: 1,
+        destination1: { x: null, y: null },
+        destination2: { x: null, y: null },
+      },
+      alternative: {
+        condition: null,
+        order: null,
+        additionalOrder: null,
+        formation: null,
+        destination1: { x: null, y: null },
+        destination2: { x: null, y: null },
+      },
+    });
+    const pioneerRow = app.federationOrders.get(pioneer.id) ?? blank(pioneer.id);
+    pioneerRow.primary.order = 36;
+    pioneerRow.primary.additionalOrder = 0;
+    app.federationOrders.set(pioneer.id, pioneerRow);
+    const infantryRow = app.federationOrders.get(infantry.id) ?? blank(infantry.id);
+    infantryRow.primary.order = 11;
+    infantryRow.primary.additionalOrder = 0;
+    app.federationOrders.set(infantry.id, infantryRow);
+
+    (app as unknown as { orderCopyPaint: number | null }).orderCopyPaint = pioneer.id;
+    app.onChipClick(new MouseEvent('click'), infantry.id, 'own');
+    expect(app.federationOrders.get(infantry.id)?.primary.order).toBe(11);
+    expect(app.federationOrders.get(infantry.id)?.primary.additionalOrder).toBe(0);
+  });
+
+  it('does not copy a follow order that would make a federation follow itself', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      federationOrders: Map<number, FederationOrder>;
+      placements: Map<number, { x: number; y: number }>;
+      setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
+      selectedArmySide: 'A' | 'B';
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    (app as unknown as { onArmySelected(army: string): void }).onArmySelected('Army A');
+    const zone = app.setupZones[app.selectedArmySide];
+    app.placements.set(8, { x: zone.minX, y: zone.minY });
+    app.placements.set(9, { x: zone.minX + 1, y: zone.minY });
+    const blank = (id: number): FederationOrder => ({
+      federation: id,
+      battalionGroup: id,
+      start: { x: zone.minX, y: zone.minY },
+      primary: {
+        startAttack: 0,
+        order: 0,
+        additionalOrder: null,
+        formation: 1,
+        destination1: { x: null, y: null },
+        destination2: { x: null, y: null },
+      },
+      alternative: {
+        condition: null,
+        order: null,
+        additionalOrder: null,
+        formation: null,
+        destination1: { x: null, y: null },
+        destination2: { x: null, y: null },
+      },
+    });
+    const follower = app.federationOrders.get(9) ?? blank(9);
+    follower.primary.order = 55;
+    follower.primary.additionalOrder = 8;
+    app.federationOrders.set(9, follower);
+    const leader = app.federationOrders.get(8) ?? blank(8);
+    leader.primary.order = 11;
+    leader.primary.additionalOrder = 0;
+    app.federationOrders.set(8, leader);
+
+    (app as unknown as { orderCopyPaint: number | null }).orderCopyPaint = 9;
+    app.onChipClick(new MouseEvent('click'), 8, 'own');
+    expect(app.federationOrders.get(8)?.primary.order).toBe(11);
+    expect(app.federationOrders.get(8)?.primary.additionalOrder).toBe(0);
+  });
+
+  it('continues settings from the chosen field and stops when Apply is pressed', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onChipContextMenu(event: MouseEvent, unitId: number, kind: 'own'): void;
+      chooseChipModeMenu(mode: 'altCondition' | 'altFormation'): void;
+      chooseChoiceValue(value: number): void;
+      applySettingsWalk(): void;
+      choiceOptions(): Array<{ value: number; description: string }>;
+      valueEntry: { mode: string } | null;
+      federationOrders: Map<number, FederationOrder>;
+      placements: Map<number, { x: number; y: number }>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.placements.set(9, { x: 12, y: 2 });
+
+    app.onChipContextMenu(new MouseEvent('contextmenu'), 9, 'own');
+    app.chooseChipModeMenu('altCondition');
+    expect(app.choiceOptions().some((option) => option.value === 12)).toBe(true);
+    app.chooseChoiceValue(12);
+    expect(app.federationOrders.get(9)?.alternative.condition).toBe(12);
+    expect(app.valueEntry).toEqual(expect.objectContaining({ mode: 'altOrder' }));
+    app.applySettingsWalk();
+    expect(app.valueEntry).toBeNull();
+    expect(app.federationOrders.get(9)?.alternative.order ?? null).toBeNull();
+
+    app.onChipContextMenu(new MouseEvent('contextmenu'), 9, 'own');
+    app.chooseChipModeMenu('altFormation');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Column');
+    expect(app.choiceOptions().some((option) => option.value === 3)).toBe(false);
+  });
+
+  it('adds another federation to the selection with ctrl-click', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      inMapFederationGroup(unitId: number, kind: 'own'): boolean;
+      placements: Map<number, { x: number; y: number }>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.placements.set(8, { x: 12, y: 2 });
+    app.placements.set(9, { x: 13, y: 2 });
+
+    app.onChipClick(new MouseEvent('click'), 8, 'own');
+    app.onChipClick(new MouseEvent('click', { ctrlKey: true }), 9, 'own');
+    expect(app.inMapFederationGroup(8, 'own')).toBe(true);
+    expect(app.inMapFederationGroup(9, 'own')).toBe(true);
   });
 });

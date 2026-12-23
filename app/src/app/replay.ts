@@ -437,28 +437,33 @@ export class ReplayComponent implements OnDestroy {
   }
 
   protected marchBorders(): Array<{ key: string; d: string }> {
-    const unit = this.hovered;
-    if (!this.rangeOn || !unit) {
+    if (!this.rangeOn || this.hovered) {
       return [];
     }
-    const covered = new Set<string>();
-    for (const other of this.frames[this.frameIndex]?.units ?? []) {
-      if (other.side !== unit.side) {
-        continue;
+    const borders: Array<{ key: string; d: string }> = [];
+    for (const side of ['A', 'B'] as const) {
+      const covered = new Set<string>();
+      for (const unit of this.frames[this.frameIndex]?.units ?? []) {
+        if (unit.side !== side) {
+          continue;
+        }
+        for (const key of this.unitMarchSquares(unit, unit)) {
+          covered.add(key);
+        }
       }
-      for (const key of this.unitMarchSquares(other)) {
-        covered.add(key);
+      const outline = outlineSquares(covered, this.replayMetrics());
+      if (outline) {
+        borders.push({ key: side, d: outline });
       }
     }
-    const outline = outlineSquares(covered, this.replayMetrics());
-    return outline ? [{ key: unit.side, d: outline }] : [];
+    return borders;
   }
 
   protected hoverMarch(): string | null {
     if (!this.rangeOn || !this.hovered) {
       return null;
     }
-    const outline = outlineSquares(this.unitMarchSquares(this.hovered), this.replayMetrics());
+    const outline = outlineSquares(this.unitMarchSquares(this.hovered, this.boundStart(this.hovered)), this.replayMetrics());
     return outline || null;
   }
 
@@ -560,7 +565,7 @@ export class ReplayComponent implements OnDestroy {
   }
 
   protected rangeBorders(): Array<{ key: string; d: string; color: string }> {
-    if (!this.rangeOn) {
+    if (!this.rangeOn || this.hovered) {
       return [];
     }
     const units = this.frames[this.frameIndex]?.units ?? [];
@@ -602,13 +607,13 @@ export class ReplayComponent implements OnDestroy {
 
   /** Where this federation stood, and the order it had, when the bound started. */
   private boundStart(unit: ReplayUnit): ReplayUnit {
-    for (const frame of this.frames) {
-      const found = frame.units.find((item) => item.id === unit.id && item.armyName === unit.armyName);
-      if (found) {
-        return found;
-      }
+    if (this.frameIndex <= 0) {
+      return unit;
     }
-    return unit;
+    const found = this.frames[this.frameIndex - 1]?.units.find(
+      (item) => item.side === unit.side && item.id === unit.id,
+    );
+    return found ?? unit;
   }
 
   private marchTerrain(): MarchTerrain[] {
@@ -663,14 +668,13 @@ export class ReplayComponent implements OnDestroy {
     return { cellW: 33, cellH: 22, axis: 22, minX: 1, maxX: 45, minY: 1, maxY: 40 };
   }
 
-  private unitMarchSquares(unit: ReplayUnit): Set<string> {
+  private unitMarchSquares(unit: ReplayUnit, start: ReplayUnit): Set<string> {
     const covered = new Set<string>();
-    const start = this.boundStart(unit);
     covered.add(`${start.x},${start.y}`);
     const movement = this.rules.getSimBattleStore().movement;
     const budget = marchBudget(
       this.battalionRule(unit)?.simMovement ?? null,
-      start.order,
+      start.formation?.toLowerCase() === 'f',
       movement.fleeingMovementPercentOfMpPerHalfRound,
     );
     const costs: MarchCosts = {

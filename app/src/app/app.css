@@ -725,6 +725,13 @@ span.chip-mode-value {
   cursor: crosshair;
 }
 
+.app-shell.copy-paint,
+.map-grid.copy-paint,
+.map-grid.copy-paint .cell,
+.map-grid.copy-paint .unit-card {
+  cursor: copy;
+}
+
 .glyph {
   font-size: 12px;
   font-weight: 700;

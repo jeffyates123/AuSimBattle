@@ -202,6 +202,42 @@ export function orderHelp(order: number | null | undefined): { name: string; des
   return ORDER_HELP[order] ?? { name: `Order ${order}`, description: 'This order code is not in the simulated-battle rules catalog.' };
 }
 
+export function orderNeedsAdditional(order: number | null | undefined): boolean {
+  if (order === null || order === undefined) {
+    return false;
+  }
+  return (
+    order === 11 ||
+    order === 12 ||
+    order === 13 ||
+    (order >= 21 && order <= 24) ||
+    order === 31 ||
+    order === 33 ||
+    (order >= 41 && order <= 48) ||
+    (order >= 51 && order <= 58)
+  );
+}
+
+export function additionalOrderChoices(order: number): Array<{ value: number; description: string }> {
+  if (order === 11 || order === 12 || order === 31 || order === 33) {
+    return Object.entries(TROOP_FILTERS)
+      .map(([value, description]) => ({ value: Number(value), description }))
+      .sort((left, right) => left.value - right.value);
+  }
+  if (order >= 21 && order <= 24) {
+    return Object.entries(STRATEGIC_SEQUENCES)
+      .map(([value, description]) => ({ value: Number(value), description }))
+      .sort((left, right) => left.value - right.value);
+  }
+  if (order === 13) {
+    return Array.from({ length: 10 }, (_, index) => {
+      const value = index + 1;
+      return { value, description: `Keep a distance of ${value} coordinates from the enemy.` };
+    });
+  }
+  return [];
+}
+
 export function additionalOrderHelp(order: number | null | undefined, additional: number | null | undefined): string {
   if (order === null || order === undefined) {
     return 'No additional order.';

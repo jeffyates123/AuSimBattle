@@ -1,4 +1,4 @@
-<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.help-open]="help.on()" [class.copy-paint]="orderCopyPaint !== null" [style.--cols]="visibleColumns().length">
+<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.help-open]="help.on()" [class.choice-open]="choiceListOpen()" [class.copy-paint]="orderCopyPaint !== null" [style.--cols]="visibleColumns().length">
   @if (missingSimWarning) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="File not found">
@@ -86,10 +86,20 @@
               <button
                 type="button"
                 [class.active]="choiceOptionActive(option.value)"
+                (mouseenter)="previewChoice(option.value)"
+                (focus)="previewChoice(option.value)"
                 (click)="chooseChoiceValue(option.value)"
               >
                 <b>{{ option.code }}</b>
-                <span>{{ option.description }}</span>
+                <span>
+                  {{ option.description }}
+                  @if (option.detail) {
+                    <small>{{ option.detail }}</small>
+                  }
+                  @if (option.warning) {
+                    <em>{{ option.warning }}</em>
+                  }
+                </span>
               </button>
             }
           </div>
@@ -441,7 +451,7 @@
               >Tips</button>
               <button
                 type="button"
-                class="mode-toggle"
+                class="mode-toggle help-toggle"
                 [class.active]="help.on()"
                 [attr.aria-pressed]="help.on()"
                 title="Show or hide order help. Click a federation to see its order."
@@ -612,6 +622,7 @@
         }
       </svg>
       </div>
+      <p class="order-intent">{{ orderIntentLine() }}</p>
     </section>
   }
 
@@ -620,7 +631,7 @@
     <div class="session-identity">
       <button
         type="button"
-        class="mode-toggle"
+        class="mode-toggle help-toggle"
         [class.active]="help.on()"
         [attr.aria-pressed]="help.on()"
         title="Show or hide order help. Click a federation to see its order."

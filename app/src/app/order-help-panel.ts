@@ -25,7 +25,7 @@ import { OrderHelpView } from './services/order-help';
       top: 12px;
       right: 12px;
       bottom: 56px;
-      z-index: 4;
+      z-index: 22;
       width: 320px;
     }
 

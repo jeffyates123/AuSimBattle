@@ -29,14 +29,20 @@ import { blockedSquares, type SightCell } from './services/firing-sight';
 import { HelpService } from './services/help.service';
 import { OrderHelpPanelComponent } from './order-help-panel';
 import {
+  additionalChoiceWarning,
   additionalOrderChoices,
   additionalOrderHelp,
+  alternativeOrderSentence,
   conditionHelp,
   coordinateHelp,
   formationHelp,
+  orderChoiceDetail,
+  orderChoiceWarning,
   orderHelp,
+  orderIntentSentence,
   orderNeedsAdditional,
   type OrderHelpView,
+  type TroopFamily,
 } from './services/order-help';
 
 type ChipLabelMode =
@@ -211,6 +217,7 @@ export class App {
   protected placements = new Map<number, Coordinate>();
   protected federationOrders = new Map<number, FederationOrder>();
   protected highlightedFederationId: number | null = null;
+  protected choicePreview: number | null = null;
   protected highlightedFederationKind: 'own' | 'enemy' = 'own';
   private armedFederationId: number | null = null;
   private lastPlacedFederationId: number | null = null;
@@ -695,6 +702,7 @@ export class App {
   protected cancelValueEntry(): void {
     this.valueEntry = null;
     this.settingsWalk = null;
+    this.choicePreview = null;
     this.changeDetector.markForCheck();
   }
 
@@ -1963,8 +1971,12 @@ export class App {
   }
 
   protected helpView(): OrderHelpView | null {
-    const unitId = this.highlightedFederationId;
-    const kind = this.highlightedFederationKind;
+    const preview = this.choicePreviewHelp();
+    if (preview) {
+      return preview;
+    }
+    const unitId = this.valueEntry && !this.valueEntry.paint ? this.valueEntry.unitId : this.highlightedFederationId;
+    const kind = this.valueEntry && !this.valueEntry.paint ? 'own' : this.highlightedFederationKind;
     if (unitId === null || !kind) {
       return null;
     }
@@ -1988,7 +2000,17 @@ export class App {
     ];
     if (row && (row.alternative.order !== null || row.alternative.condition !== null)) {
       const alternative = orderHelp(row.alternative.order);
+      const alternativeSentence = alternativeOrderSentence(
+        row.alternative.condition,
+        row.alternative.order,
+        row.alternative.additionalOrder,
+        row.alternative.formation,
+        row.alternative.destination1,
+        row.alternative.destination2,
+        this.troopFamily(unit, armyName),
+      );
       sections.push(
+        { title: 'Alternative order', body: alternativeSentence ?? 'No alternative order is written.' },
         { title: 'Alternative condition', body: conditionHelp(row.alternative.condition) },
         { title: `Alternative order ${row.alternative.order ?? '—'}: ${alternative.name}`, body: alternative.description },
         { title: 'Alternative additional order', body: additionalOrderHelp(row.alternative.order, row.alternative.additionalOrder) },
@@ -3254,7 +3276,7 @@ export class App {
     return 'Orders';
   }
 
-  protected choiceOptions(): Array<{ value: number; code: string; description: string }> {
+  protected choiceOptions(): Array<{ value: number; code: string; description: string; detail?: string; warning?: string }> {
     const entry = this.valueEntry;
     if (!entry || !this.choiceListOpen()) {
       return [];
@@ -3299,6 +3321,8 @@ export class App {
         value: code,
         code: mode === 'order' ? String(code) : this.displayFormation(code),
         description: mode === 'order' ? this.orderChoiceDescription(code, entry.unitId) : this.formationChoiceName(code),
+        detail: mode === 'order' ? orderChoiceDetail(code) : undefined,
+        warning: mode === 'order' ? this.orderChoiceWarningFor(code, units) ?? undefined : undefined,
       }));
   }
 
@@ -3324,6 +3348,7 @@ export class App {
   }
 
   protected chooseChoiceValue(value: number): void {
+    this.choicePreview = null;
     const entry = this.valueEntry;
     if (entry?.mode === 'additionalOrder' || entry?.mode === 'altAdditionalOrder') {
       this.chooseAdditionalOrder(value);
@@ -3413,7 +3438,7 @@ export class App {
     order: number,
     unitId: number,
     unitIds: number[] | null = null,
-  ): Array<{ value: number; code: string; description: string }> {
+  ): Array<{ value: number; code: string; description: string; detail?: string; warning?: string }> {
     if (this.isFollowOrder(order)) {
       const group = !!unitIds && unitIds.length > 1;
       return (this.selectedArmy?.units ?? [])
@@ -3428,6 +3453,7 @@ export class App {
       value: choice.value,
       code: String(choice.value),
       description: choice.description,
+      warning: additionalChoiceWarning(order, choice.value) ?? undefined,
     }));
   }
 
@@ -3776,6 +3802,102 @@ export class App {
     }
     const leader = this.fieldValue(unitId, 'additionalOrder');
     return leader === null ? name : `${name} ${leader}`;
+  }
+
+  private orderChoiceWarningFor(order: number, units: FederationUnit[]): string | null {
+    const families = new Set(units.map((unit) => this.troopFamily(unit, this.selectedArmy?.name)));
+    if (families.has('cavalry')) {
+      const cavalry = orderChoiceWarning(order, 'cavalry');
+      if (cavalry) {
+        return cavalry;
+      }
+    }
+    if (families.has('artillery')) {
+      const artillery = orderChoiceWarning(order, 'artillery');
+      if (artillery) {
+        return artillery;
+      }
+    }
+    const family = families.size === 1 ? ([...families][0] as TroopFamily) : null;
+    return orderChoiceWarning(order, family);
+  }
+
+  protected previewChoice(value: number): void {
+    this.choicePreview = value;
+    this.changeDetector.markForCheck();
+  }
+
+  protected orderIntentLine(): string {
+    const unitId = this.highlightedFederationId;
+    if (unitId === null) {
+      return 'Selected federation: none';
+    }
+    const kind = this.highlightedFederationKind;
+    const unit = this.federationUnit(unitId, kind);
+    if (!unit) {
+      return 'Selected federation: none';
+    }
+    const row = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
+    const armyName = kind === 'own' ? this.selectedArmy?.name : this.enemyArmy?.name;
+    if (!row) {
+      return `Federation ${unit.id} ${unit.troopCode}: no order row.`;
+    }
+    const family = this.troopFamily(unit, armyName);
+    const primary = orderIntentSentence({
+      order: row.primary.order,
+      additionalOrder: row.primary.additionalOrder,
+      formation: row.primary.formation,
+      destination1: row.primary.destination1,
+      destination2: row.primary.destination2,
+      troopFamily: family,
+    });
+    const alternative = alternativeOrderSentence(
+      row.alternative.condition,
+      row.alternative.order,
+      row.alternative.additionalOrder,
+      row.alternative.formation,
+      row.alternative.destination1,
+      row.alternative.destination2,
+      family,
+    );
+    return alternative
+      ? `Federation ${unit.id} ${unit.troopCode}: ${primary} ${alternative}`
+      : `Federation ${unit.id} ${unit.troopCode}: ${primary}`;
+  }
+
+  private choicePreviewHelp(): OrderHelpView | null {
+    const entry = this.valueEntry;
+    if (!entry || this.choicePreview === null || !this.choiceListOpen()) {
+      return null;
+    }
+    if (entry.mode === 'order' || entry.mode === 'altOrder') {
+      const help = orderHelp(this.choicePreview);
+      const warning = this.orderChoiceWarningFor(
+        this.choicePreview,
+        (entry.unitIds?.length ? entry.unitIds : [entry.unitId])
+          .map((id) => this.federationUnit(id, 'own'))
+          .filter((unit): unit is FederationUnit => unit !== undefined),
+      );
+      return {
+        heading: `Order ${this.choicePreview}: ${help.name}`,
+        sections: [
+          { title: 'What this order does', body: help.description },
+          ...(warning ? [{ title: 'Hint', body: warning }] : []),
+        ],
+      };
+    }
+    if (entry.mode === 'additionalOrder' || entry.mode === 'altAdditionalOrder') {
+      const order = entry.forOrder ?? 0;
+      const warning = additionalChoiceWarning(order, this.choicePreview);
+      return {
+        heading: `Additional order ${this.choicePreview}`,
+        sections: [
+          { title: 'What this additional order does', body: additionalOrderHelp(order, this.choicePreview) },
+          ...(warning ? [{ title: 'Hint', body: warning }] : []),
+        ],
+      };
+    }
+    return null;
   }
 
   private isFollowOrder(order: number | null): boolean {

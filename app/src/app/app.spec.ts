@@ -2129,4 +2129,68 @@ describe('App', () => {
     expect(app.inMapFederationGroup(8, 'own')).toBe(true);
     expect(app.inMapFederationGroup(9, 'own')).toBe(true);
   });
+
+  it('coaches order choices and writes a live order sentence', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      onChipContextMenu(event: MouseEvent, unitId: number, kind: 'own'): void;
+      chooseChipModeMenu(mode: 'order' | 'altCondition'): void;
+      chooseChoiceValue(value: number): void;
+      choiceOptions(): Array<{ value: number; description: string; detail?: string; warning?: string }>;
+      orderIntentLine(): string;
+      federationOrders: Map<number, FederationOrder>;
+      writeCoordinate(unitId: number, mode: 'destination1', coord: { x: number; y: number }): void;
+      setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
+      selectedArmySide: 'A' | 'B';
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    const click = new MouseEvent('click');
+    const zone = app.setupZones[app.selectedArmySide];
+    app.onPaletteUnitClick(click, 9);
+    app.onCellClick(click, zone.minX, zone.minY);
+    app.onPaletteUnitClick(click, 103);
+    app.onCellClick(click, zone.minX + 1, zone.minY);
+
+    app.onChipContextMenu(new MouseEvent('contextmenu'), 9, 'own');
+    app.chooseChipModeMenu('order');
+    fixture.detectChanges();
+    expect(app.choiceOptions().find((option) => option.value === 11)?.detail).toContain('simulated battle movement range');
+    expect(fixture.nativeElement.querySelector('.choice-picker')?.textContent).toContain('simulated battle movement range');
+    expect(fixture.nativeElement.querySelector('.app-shell.choice-open .help-toggle')).toBeTruthy();
+    const help = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Help',
+    ) as HTMLButtonElement;
+    help.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.order-help')).toBeTruthy();
+
+    app.chooseChoiceValue(11);
+    expect(app.choiceOptions().find((option) => option.value === 0)?.warning).toContain('every troop type');
+    expect(app.choiceOptions().find((option) => option.value === 30)?.warning).toContain('will not attack');
+    app.chooseChoiceValue(0);
+    app.chooseChoiceValue(1);
+    app.writeCoordinate(9, 'destination1', { x: 18, y: 12 });
+    app.onChipClick(click, 9, 'own');
+    expect(app.orderIntentLine()).toContain('Attack if in Reach, attacking all troop types, in column, marching toward 18/12.');
+
+    const row = app.federationOrders.get(9)!;
+    row.alternative.condition = 12;
+    row.alternative.order = 13;
+    row.alternative.additionalOrder = 5;
+    row.alternative.formation = 1;
+    row.alternative.destination1 = { x: 10, y: 8 };
+    expect(app.orderIntentLine()).toContain('If beginning of battle round 12, Staged Retreat, keeping 5 coordinates');
+
+    app.onChipContextMenu(new MouseEvent('contextmenu'), 103, 'own');
+    app.chooseChipModeMenu('order');
+    expect(app.choiceOptions().find((option) => option.value === 11)?.warning).toContain('wiped out');
+  });
 });

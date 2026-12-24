@@ -353,7 +353,7 @@ input[type='date'] {
 
 .choice-picker button {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: 8px;
   width: 100%;
   margin: 0 0 4px;
@@ -365,10 +365,37 @@ input[type='date'] {
   min-width: 28px;
 }
 
+.choice-picker button span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.choice-picker button small,
+.choice-picker button em {
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.choice-picker button em {
+  color: #ffcc80;
+  font-style: normal;
+}
+
 .choice-picker button.active {
   background: #c9a227;
   color: #1b1404;
   border-color: #c9a227;
+}
+
+.choice-picker button.active em {
+  color: #5a3b00;
+}
+
+.order-intent {
+  margin: 8px 0 0;
+  max-width: var(--board-w);
+  line-height: 1.4;
 }
 
 .army-quick-select {
@@ -993,8 +1020,21 @@ span.chip-mode-value {
   background: rgba(0, 0, 0, 0.55);
 }
 
+.app-shell.choice-open .help-toggle {
+  position: relative;
+  z-index: 23;
+}
+
+.app-shell.choice-open .session-bar {
+  z-index: 21;
+}
+
+.app-shell.help-open.choice-open .warning-backdrop {
+  right: 348px;
+}
+
 .warning-dialog {
-  max-width: 520px;
+  max-width: 640px;
   padding: 20px 24px;
   background: #1b2838;
   border: 1px solid #c9a227;

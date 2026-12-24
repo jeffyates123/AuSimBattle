@@ -289,3 +289,157 @@ export function coordinateHelp(label: string, point: { x: number | null; y: numb
   }
   return `${label}: ${point.x}/${point.y}.`;
 }
+
+export type TroopFamily = 'infantry' | 'cavalry' | 'artillery';
+
+export interface OrderIntentInput {
+  order: number | null;
+  additionalOrder: number | null;
+  formation: number | null;
+  destination1: { x: number | null; y: number | null } | null;
+  destination2: { x: number | null; y: number | null } | null;
+  troopFamily?: TroopFamily;
+}
+
+export function orderChoiceDetail(order: number): string {
+  return orderHelp(order).description;
+}
+
+export function orderChoiceWarning(order: number, family: TroopFamily | null): string | null {
+  if ((order === 11 || order === 12) && family === 'cavalry') {
+    return 'Cavalry given this order will look for new targets and could be wiped out. Order 31 keeps them nearer the defence.';
+  }
+  if (order === 13 && family === 'artillery') {
+    return 'Artillery given staged retreat will not fire, even if it stays still for a full turn.';
+  }
+  if ((order === 11 || order === 12) && family !== 'cavalry') {
+    return order === 12
+      ? 'This federation will march toward any sighted enemy it is ordered to attack.'
+      : 'This federation will attack any matching enemy it can reach, then look for another target.';
+  }
+  return null;
+}
+
+export function additionalChoiceWarning(order: number, additional: number): string | null {
+  if (order === 11 || order === 12 || order === 31 || order === 33) {
+    if (additional === 0 || additional === 29) {
+      return 'This attacks every troop type.';
+    }
+    if (additional === 30) {
+      return 'This ignores every troop type, so the federation will not attack.';
+    }
+  }
+  return null;
+}
+
+export function orderIntentSentence(input: OrderIntentInput): string {
+  const order = input.order ?? 0;
+  const help = orderHelp(order);
+  const formation = formationPhrase(input.formation);
+  const destination = destinationPhrase(order, input.destination1, input.destination2);
+  const additional = additionalPhrase(order, input.additionalOrder);
+  const warning = orderChoiceWarning(order, input.troopFamily ?? null);
+  const parts = [`${help.name}${additional}`, formation, destination].filter((part) => part.length > 0);
+  const sentence = parts.join(', ') + '.';
+  return warning ? `${sentence} ${warning}` : sentence;
+}
+
+export function alternativeOrderSentence(
+  condition: number | null,
+  order: number | null,
+  additionalOrder: number | null,
+  formation: number | null,
+  destination1: { x: number | null; y: number | null } | null,
+  destination2: { x: number | null; y: number | null } | null,
+  troopFamily?: TroopFamily,
+): string | null {
+  if (condition === null && order === null) {
+    return null;
+  }
+  const when = condition === null ? 'If the alternative condition is met' : `If ${lowerFirst(conditionHelp(condition).replace(/\.$/, ''))}`;
+  if (order === null) {
+    return `${when}, no alternative order is written.`;
+  }
+  return `${when}, ${orderIntentSentence({
+    order,
+    additionalOrder,
+    formation,
+    destination1,
+    destination2,
+    troopFamily,
+  })}`;
+}
+
+function additionalPhrase(order: number, additional: number | null): string {
+  if (!orderNeedsAdditional(order)) {
+    return '';
+  }
+  if (additional === null) {
+    return order === 13 ? ', keeping 5 coordinates' : ', with no additional order';
+  }
+  if (order === 11 || order === 12 || order === 31 || order === 33) {
+    return `, attacking ${additionalOrderHelp(order, additional)}`;
+  }
+  if (order >= 21 && order <= 24) {
+    return `, using ${additionalOrderHelp(order, additional)}`;
+  }
+  if (order === 13) {
+    return `, keeping ${additional} coordinates`;
+  }
+  if ((order >= 41 && order <= 48) || (order >= 51 && order <= 58)) {
+    return ` ${additional}`;
+  }
+  return `, additional order ${additional}`;
+}
+
+function formationPhrase(formation: number | null): string {
+  if (formation === null) {
+    return 'with no formation written';
+  }
+  if (formation === 0) {
+    return 'keeping formation 0';
+  }
+  if (formation === 1) {
+    return 'in column';
+  }
+  if (formation === 2) {
+    return 'in line';
+  }
+  if (formation === 3) {
+    return 'skirmishing';
+  }
+  if (formation === 4) {
+    return 'in square';
+  }
+  return `in formation ${formation}`;
+}
+
+function destinationPhrase(
+  order: number,
+  destination1: { x: number | null; y: number | null } | null,
+  destination2: { x: number | null; y: number | null } | null,
+): string {
+  const first = pointText(destination1);
+  const second = pointText(destination2);
+  if (order === 0 || order === 4) {
+    return first ? `holding toward ${first}` : 'staying on its current position';
+  }
+  if (!first) {
+    return 'no destination is written, so it stays on its current position';
+  }
+  if (second) {
+    return `marching toward ${first}, then ${second}`;
+  }
+  return `marching toward ${first}`;
+}
+
+function pointText(point: { x: number | null; y: number | null } | null): string | null {
+  if (!point || point.x === null || point.y === null) {
+    return null;
+  }
+  return `${point.x}/${point.y}`;
+}
+
+function lowerFirst(text: string): string {
+  return text.length ? text[0].toLowerCase() + text.slice(1) : text;
+}

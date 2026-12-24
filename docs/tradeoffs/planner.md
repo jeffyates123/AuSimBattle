@@ -24,7 +24,9 @@ Right-click opens settings. A single federation can **Copy + Paint all orders**.
 
 Choosing a settings field walks the later fields in order. **Apply** keeps the choices so far and stops. **Cancel** closes the current list without writing that field.
 
-Order, additional order, formation, start attack, and alternative condition open a list of allowed codes with a short name. The list is meant to keep illegal codes out. The full rules text stays on the Help panel, which starts off and fills only after a federation is clicked.
+Order, additional order, formation, start attack, and alternative condition open a list of allowed codes with a short name. An order row also shows the full rules sentence, so Attack if in Reach can be told from Attack on Sight before the code is written. Cavalry on 11 or 12, artillery on 13, and additional orders 0, 29, and 30 show a hint on that row. Help stays available beside the list, and hovering a row fills the Help panel with that choice.
+
+A line under the map writes the selected federation’s order as one sentence, including additional order, formation, and destination. An alternative order is written as one sentence, such as `If beginning of battle round 12, Staged Retreat, keeping 5 coordinates`.
 
 Paint settings writes one field at a time and does not walk the later fields. Painting an order that needs an additional order asks for that additional order first.
 
@@ -38,4 +40,4 @@ Line of sight follows the Strategikon: woods and villages block, bushes add bloc
 
 ## What this screen does not do
 
-The planner does not run the simulated battle. It does not show half-round combat. It does not copy destinations with **Copy + Paint**. Enemy chips stay read-only. Help does not open by itself while an order is being chosen.
+The planner does not run the simulated battle. It does not show half-round combat. It does not copy destinations with **Copy + Paint**. Enemy chips stay read-only. Help still starts off; the order list itself carries the rules sentence even when Help is closed.

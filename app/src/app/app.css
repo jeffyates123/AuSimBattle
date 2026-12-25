@@ -543,6 +543,11 @@ input[type='date'] {
   border-color: #d7e6ff;
 }
 
+.map-view-modes button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .army-chip-modes {
   display: grid;
   grid-template-columns: 48px;
@@ -602,6 +607,24 @@ span.chip-mode-value {
 
 .chip-mode-value:disabled {
   color: #9eb0c8;
+}
+
+.chip-mode.coord-current {
+  padding: 2px;
+  margin: -2px;
+  border-radius: 6px;
+  background: rgba(215, 230, 255, 0.12);
+  box-shadow: 0 0 0 1px rgba(215, 230, 255, 0.32);
+}
+
+.chip-mode.coord-current .chip-mode-value {
+  border-color: #8eadd4;
+  background: #1a2c44;
+}
+
+.chip-mode.alt-dest-current {
+  outline: 1px dotted rgba(232, 237, 245, 0.72);
+  outline-offset: 2px;
 }
 
 .chip-display-picker button.has-values:not(.active) {
@@ -750,13 +773,6 @@ span.chip-mode-value {
 
 .map-grid.placing-entrenchment .cell {
   cursor: crosshair;
-}
-
-.app-shell.copy-paint,
-.map-grid.copy-paint,
-.map-grid.copy-paint .cell,
-.map-grid.copy-paint .unit-card {
-  cursor: copy;
 }
 
 .glyph {
@@ -923,6 +939,7 @@ span.chip-mode-value {
   z-index: 6;
 }
 
+
 .unit-card.range-selected,
 .unit-card.range-selected.armed,
 .unit-card.range-selected.armed.army-a-chip,
@@ -954,6 +971,44 @@ span.chip-mode-value {
 .cell-chips .unit-card.range-selected.last-placed.armed.army-b-chip {
   border: 2px solid #fff;
   box-shadow: inset 0 0 0 3px #fff;
+}
+
+.cell-chips .unit-card.fallback-coord {
+  opacity: 0.72;
+}
+
+.cell-chips .unit-card.alt-dest-assigned {
+  outline: 1px dotted rgba(255, 236, 179, 0.88);
+  outline-offset: -3px;
+}
+
+.cell-chips .unit-card.group-dragging {
+  opacity: 0.35;
+}
+
+.group-drag-preview {
+  position: fixed;
+  top: -2000px;
+  left: -2000px;
+  z-index: 20;
+  pointer-events: none;
+}
+
+.group-drag-preview .group-drag-cell {
+  position: absolute;
+  display: grid;
+}
+
+.group-drag-preview .group-drag-cell.stacked {
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 1fr;
+}
+
+.group-drag-preview .unit-card {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
 }
 
 .cell > .unit-card,

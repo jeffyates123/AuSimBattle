@@ -1,4 +1,4 @@
-<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.help-open]="help.on()" [class.choice-open]="choiceListOpen()" [class.copy-paint]="orderCopyPaint !== null" [style.--cols]="visibleColumns().length">
+<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.help-open]="help.on()" [class.choice-open]="choiceListOpen()" [style.--cols]="visibleColumns().length">
   @if (missingSimWarning) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="File not found">
@@ -62,12 +62,6 @@
       <button type="button" (click)="cancelMapPaint()">Cancel</button>
     </div>
   }
-  @if (orderCopyPaint !== null) {
-    <div class="follow-pick" role="status">
-      <p>{{ orderCopyPaintPrompt() }}</p>
-      <button type="button" (click)="cancelOrderCopyPaint()">Cancel</button>
-    </div>
-  }
   @if (valueEntry) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="dialog" [attr.aria-label]="choiceListOpen() ? choiceListLabel() : 'Enter a value'">
@@ -93,10 +87,10 @@
                 <b>{{ option.code }}</b>
                 <span>
                   {{ option.description }}
-                  @if (option.detail) {
+                  @if (help.on() && option.detail) {
                     <small>{{ option.detail }}</small>
                   }
-                  @if (option.warning) {
+                  @if (help.on() && option.warning) {
                     <em>{{ option.warning }}</em>
                   }
                 </span>
@@ -104,8 +98,8 @@
             }
           </div>
           <div class="warning-actions">
-            @if (settingsWalkActive()) {
-              <button type="button" (click)="applySettingsWalk()">Apply</button>
+            @if (settingsWalkHasChange()) {
+              <button type="button" (click)="applySettingsWalk()">Apply changes</button>
             }
             <button type="button" (click)="cancelValueEntry()">Cancel</button>
           </div>
@@ -118,8 +112,8 @@
             }
             <div class="warning-actions">
               <button type="submit">Save</button>
-              @if (settingsWalkActive()) {
-                <button type="button" (click)="applySettingsWalk()">Apply</button>
+              @if (settingsWalkHasChange()) {
+                <button type="button" (click)="applySettingsWalk()">Apply changes</button>
               }
               <button type="button" (click)="cancelValueEntry()">Cancel</button>
             </div>
@@ -140,9 +134,6 @@
             Settings for federation {{ chipModeMenu.unitId }}
           }
         </p>
-        @if (!chipModeMenu.paint && !chipModeMenu.group) {
-          <button type="button" class="sim-choice" (click)="startOrderCopyPaint()">Copy + Paint all orders</button>
-        }
         @for (mode of chipSettingModes; track mode.value) {
           <button type="button" class="sim-choice" (click)="chooseChipModeMenu(mode.value)">{{ mode.label }}</button>
         }
@@ -150,9 +141,6 @@
           <button type="button" class="sim-choice" (click)="removeFederationFromMenu()">{{ removalLabel }}</button>
         }
         <div class="warning-actions">
-          @if (!chipModeMenu.paint) {
-            <button type="button" (click)="applyChipModeMenu()">Apply</button>
-          }
           <button type="button" (click)="chipModeMenu = null">Cancel</button>
         </div>
       </div>
@@ -160,9 +148,10 @@
   }
   @if (coordinateClearMenu) {
     <div class="warning-backdrop">
-      <div class="warning-dialog" role="dialog" aria-label="Clear coordinate">
-        <p>Clear {{ coordinateLabel(coordinateClearMenu) }} on the selected federation?</p>
-        <button type="button" class="sim-choice" (click)="clearCoordinateMenuValue()">Clear value</button>
+      <div class="warning-dialog" role="dialog" aria-label="Clear value">
+        <p>Clear {{ clearMenuLabel(coordinateClearMenu) }}?</p>
+        <button type="button" class="sim-choice" (click)="clearCoordinateMenuValue()">Clear this fed</button>
+        <button type="button" class="sim-choice" (click)="clearCoordinateMenuAllValues()">Clear all feds</button>
         <button type="button" (click)="coordinateClearMenu = null">Cancel</button>
       </div>
     </div>
@@ -465,6 +454,12 @@
                 [title]="isMapZoomed() ? 'Show the whole battle field' : 'Pick a rectangle to zoom into'"
                 (click)="toggleMapZoom()"
               >Zoom</button>
+              <button
+                type="button"
+                [disabled]="!canUndoOrders()"
+                title="Undo the last order change. Ctrl+Z also undoes. Ctrl+Y redoes."
+                (click)="undoLastOrderChange()"
+              >Undo</button>
             </div>
           }
           <div class="chip-display-picker" role="radiogroup" aria-label="Federation chip display mode">
@@ -488,6 +483,8 @@
             <div
               class="chip-mode"
               [class.split]="mode.value === 'altCondition'"
+              [class.coord-current]="isCurrentCoordField(mode.value)"
+              [class.alt-dest-current]="altDestViewActive() && isCurrentCoordField(mode.value)"
               (contextmenu)="onCoordinateModeContextMenu($event, mode.value)"
             >
               <button
@@ -528,7 +525,6 @@
         class="map-grid"
         [class.zoomed]="isMapZoomed()"
         [class.placing-entrenchment]="awaitingEntrenchment"
-        [class.copy-paint]="orderCopyPaint !== null"
         [style.grid-template-columns]="'var(--axis-w) repeat(' + visibleColumns().length + ', var(--cell-w))'"
         (mousedown)="keepShiftClickFromSelectingText($event)"
         (mouseleave)="onDeployPreviewLeave()"
@@ -566,6 +562,8 @@
                     @for (occupant of chips; track occupant.kind + '-' + occupant.unit.id) {
                       <div
                         class="unit-card"
+                        [attr.data-unit-id]="occupant.unit.id"
+                        [attr.data-chip-kind]="occupant.kind"
                         [class.own]="occupant.kind === 'own'"
                         [class.enemy]="occupant.kind === 'enemy'"
                         [class.fixed]="occupant.kind !== 'own' || !chipDragEnabled(occupant.unit)"
@@ -579,10 +577,14 @@
                         [class.range-selected]="inMapFederationGroup(occupant.unit.id, occupant.kind)"
                         [class.next-deploy]="isMapSelectStart(occupant.unit.id, occupant.kind)"
                         [class.last-placed]="isLastPlaced(occupant.unit.id) && !inMapFederationGroup(occupant.unit.id, occupant.kind) && !isMapSelectStart(occupant.unit.id, occupant.kind)"
+                        [class.fallback-coord]="chipIsFallback(occupant.unit, occupant.kind)"
+                        [class.alt-dest-assigned]="chipHasCurrentAltDest(occupant.unit, occupant.kind)"
+                        [class.group-dragging]="draggingMapGroup && inMapFederationGroup(occupant.unit.id, occupant.kind)"
                         [attr.draggable]="occupant.kind === 'own' && chipDragEnabled(occupant.unit)"
                         (click)="onChipClick($event, occupant.unit.id, occupant.kind)"
                         (contextmenu)="onChipContextMenu($event, occupant.unit.id, occupant.kind)"
                         (dragstart)="occupant.kind === 'own' && chipDragEnabled(occupant.unit) && onUnitDragStart($event, occupant.unit.id)"
+                        (dragend)="occupant.kind === 'own' && onUnitDragEnd()"
                         (mouseenter)="hoverFed(occupant.unit, occupant.kind, $event)"
                         (mousemove)="moveFedTip($event)"
                         (mouseleave)="leaveFed($event)"

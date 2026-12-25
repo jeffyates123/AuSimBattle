@@ -192,7 +192,9 @@ app-replay .app-shell {
 }
 
 .header-actions .session-action {
-  padding: 1px 6px;
+  box-sizing: border-box;
+  width: 78px;
+  padding: 1px 4px;
   font-size: 11px;
   line-height: 14px;
   height: 18px;

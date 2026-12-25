@@ -1769,7 +1769,8 @@ describe('App', () => {
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Replay',
     ) as HTMLButtonElement;
     expect(replaySwitch).toBeTruthy();
-    expect(fixture.nativeElement.textContent).toContain('124 D Feb 1813');
+    expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).toContain('124 D Feb 1813');
+    expect(fixture.nativeElement.querySelector('.header-actions')?.textContent).not.toContain('124 D Feb 1813');
     expect(fixture.nativeElement.textContent).not.toContain('124D0213.txt');
     const handoff = TestBed.inject(ReplayHandoffService);
     expect(handoff.launch?.mainTerrain).toBe('B');

@@ -292,6 +292,9 @@
           </div>
           <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
           <div class="bar-actions">
+            @if (hasReplay() && replayTurnLabel()) {
+              <span class="muted turn-label">{{ replayTurnLabel() }}</span>
+            }
             @if (loading) {
               <span class="muted">Parsing...</span>
             }
@@ -426,9 +429,6 @@
                 title="Open the battlefield replay"
                 (click)="openReplay()"
               >Replay</button>
-              @if (replayTurnLabel()) {
-                <span class="muted turn-label">{{ replayTurnLabel() }}</span>
-              }
             }
             @if (selectedArmy && parsedTurn?.armies.length) {
               <button type="button" class="session-action" (click)="askClearAll()">Clear All</button>

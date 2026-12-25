@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { expectedResultsCode, expectedSetupCode, nextTurnShortCode, previousTurnShortCode, turnArchiveFolder, turnArchiveName, turnNationGame, turnShortCode } from './turn-archive-name';
+import { collectionFolderName, collectionSimFileName, collectionTurnFileName, expectedResultsCode, expectedSetupCode, nextTurnShortCode, previousTurnShortCode, turnArchiveFolder, turnArchiveName, turnDisplayLabel, turnKindSuffix, turnNationGame, turnShortCode, turnShortCodeFromName } from './turn-archive-name';
 
 describe('turnArchiveName', () => {
   it('names a setup from the game, state letter, month, and sim', () => {
@@ -30,6 +30,26 @@ describe('turnArchiveName', () => {
     expect(previousTurnShortCode('136F0209')).toBe('136F0109');
     expect(previousTurnShortCode('136F0110')).toBe('136F1209');
     expect(expectedSetupCode('124D0213.txt', text)).toBe('124D0113');
+    expect(turnShortCodeFromName('124D0213_RS.txt')).toBe('124D0213');
+    expect(expectedResultsCode('124D0113_S.txt', text)).toBe('124D0213');
+    expect(expectedSetupCode('124D0213_R.txt', text)).toBe('124D0113');
+  });
+
+  it('names collection folders and files from the turn text', () => {
+    const text = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    expect(turnKindSuffix(text)).toBe('S');
+    expect(collectionFolderName(text)).toBe('124_D');
+    expect(collectionTurnFileName('124D0113.txt', text)).toBe('124D0113_S.txt');
+    expect(collectionTurnFileName('Practice sim set up.txt', text)).toBe('124D0113_Practice sim set up_S.txt');
+    expect(collectionSimFileName('Denmark', 196, 'RS')).toBe('SIM Sheet v0.6-Denmark Sim 196_RS.xlsx');
+  });
+
+  it('shows game, state letter, month, and year instead of the file name', () => {
+    const text = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    expect(turnDisplayLabel('124D0113.txt', text)).toBe('124 D Jan 1813');
+    expect(turnDisplayLabel('124D0213_RS.txt', '')).toBe('124 D Feb 1813');
+    expect(turnDisplayLabel('348B-September 1809.txt', '')).toBe('348 B Sep 1809');
+    expect(turnDisplayLabel('notes.txt', text)).toBe('124 D Jan 1813');
   });
 
   it('keeps the original name when the state letter line is missing', () => {

@@ -61,6 +61,18 @@ describe('App', () => {
     expect(labels).not.toContain('HC');
     expect(labels).not.toContain('SP');
     expect(labels).not.toContain('TS');
+    const chipButtons = [...fixture.nativeElement.querySelectorAll('.chip-display-picker .chip-mode button')].map(
+      (button) => (button as HTMLButtonElement).textContent?.trim(),
+    );
+    expect(chipButtons.slice(0, 3)).toEqual(['Ty', 'EF', 'XY']);
+    const tyValue = fixture.nativeElement.querySelector('.chip-mode-value.readonly[aria-label="Type"]') as HTMLElement;
+    const efValue = fixture.nativeElement.querySelector('.chip-mode-value.readonly[aria-label="Experience"]') as HTMLElement;
+    expect(tyValue).toBeTruthy();
+    expect(efValue).toBeTruthy();
+    expect(tyValue.tagName).toBe('SPAN');
+    expect(efValue.tagName).toBe('SPAN');
+    expect(getComputedStyle(tyValue).fontWeight === '700' || getComputedStyle(tyValue).fontWeight === 'bold').toBe(true);
+    expect(getComputedStyle(efValue).fontWeight === '700' || getComputedStyle(efValue).fontWeight === 'bold').toBe(true);
   });
 
   it('warns before saving a formation or pioneer order the troop type cannot use', async () => {
@@ -870,9 +882,11 @@ describe('App', () => {
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
     const labels = Array.from(compiled.querySelectorAll('button')).map((button) => button.textContent?.trim() ?? '');
-    expect(labels).toContain('Load Battlefield Setup');
-    expect(labels).toContain('Load Battlefield Replay');
-    expect(labels).not.toContain('Battlefield Replay');
+    expect(labels).toContain('Load Setup');
+    expect(labels).toContain('Load Replay');
+    expect(labels).not.toContain('Replay');
+    expect(labels).not.toContain('Help');
+    expect(compiled.querySelector('.session-bar')).toBeNull();
   });
 
   it('keeps a second turn load from scanning every federation on every cell', async () => {
@@ -1752,10 +1766,11 @@ describe('App', () => {
     expect(findTurn).toHaveBeenCalledWith('124D0213', 196);
     expect(app.hasReplay()).toBe(true);
     const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Replay',
     ) as HTMLButtonElement;
     expect(replaySwitch).toBeTruthy();
-    expect(fixture.nativeElement.textContent).toContain('124D0213.txt');
+    expect(fixture.nativeElement.textContent).toContain('124 D Feb 1813');
+    expect(fixture.nativeElement.textContent).not.toContain('124D0213.txt');
     const handoff = TestBed.inject(ReplayHandoffService);
     expect(handoff.launch?.mainTerrain).toBe('B');
     expect(handoff.launch?.mapCells?.length).toBe(1800);
@@ -1784,10 +1799,11 @@ describe('App', () => {
     expect(replay.battle?.battleNo).toBe(196);
     replayFixture.detectChanges();
     const setupSwitch = [...replayFixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Setup',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Setup',
     ) as HTMLButtonElement;
     expect(setupSwitch).toBeTruthy();
-    expect(replayFixture.nativeElement.textContent).toContain('124D0113.txt');
+    expect(replayFixture.nativeElement.textContent).toContain('124 D Jan 1813');
+    expect(replayFixture.nativeElement.textContent).not.toContain('124D0113.txt');
     replayFixture.detectChanges();
     const tips = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
@@ -1895,7 +1911,7 @@ describe('App', () => {
     expect(app.parsedTurn).toBeTruthy();
     expect(app.hasReplay()).toBe(false);
     const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Replay',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Replay',
     );
     expect(replaySwitch).toBeUndefined();
   });
@@ -1982,10 +1998,11 @@ describe('App', () => {
     expect(replay.hasSetup()).toBe(true);
     expect(replay.battle?.battleNo).toBe(196);
     const setupSwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Battlefield Setup',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Setup',
     ) as HTMLButtonElement;
     expect(setupSwitch).toBeTruthy();
-    expect(fixture.nativeElement.textContent).toContain('124D0113.txt');
+    expect(fixture.nativeElement.textContent).toContain('124 D Jan 1813');
+    expect(fixture.nativeElement.textContent).not.toContain('124D0113.txt');
   });
 
   it('hides federation chips so the battlefield terrain shows', async () => {
@@ -2053,7 +2070,14 @@ describe('App', () => {
     expect(labels).not.toContain('March');
     expect(labels).toContain('Help');
     expect(labels).toContain('Zoom');
+    expect(labels.some((label) => label === '100% Wd' || label === '50% Wd')).toBe(true);
+    expect(labels).toContain('Clear All');
     expect(labels).not.toContain('Set-up');
+    const title = fixture.nativeElement.querySelector('.map-title') as HTMLElement;
+    expect(title.querySelector('h2')?.textContent).toContain('The Battle field');
+    expect(['100% Wd', '50% Wd']).toContain(title.querySelector('.map-title-action')?.textContent?.trim());
+    expect(fixture.nativeElement.querySelector('.header-actions')?.textContent).toContain('Clear All');
+    expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).not.toContain('Clear All');
 
     const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
     const click = new MouseEvent('click');
@@ -2110,6 +2134,26 @@ describe('App', () => {
     fixture.detectChanges();
     expect(zoom.classList.contains('active')).toBe(false);
     expect(app.visibleRows().length).toBe(40);
+
+    const widthToggle = [...fixture.nativeElement.querySelectorAll('button')].find((button) => {
+      const label = (button as HTMLButtonElement).textContent?.trim();
+      return label === '100% Wd' || label === '50% Wd';
+    }) as HTMLButtonElement;
+    if (widthToggle.textContent?.trim() === '50% Wd') {
+      widthToggle.click();
+      fixture.detectChanges();
+    }
+    expect(widthToggle.textContent?.trim()).toBe('100% Wd');
+    widthToggle.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.app-shell.full-width')).toBeTruthy();
+    expect(widthToggle.textContent?.trim()).toBe('50% Wd');
+    const shell = fixture.nativeElement.querySelector('.app-shell') as HTMLElement;
+    expect(shell.style.getPropertyValue('--cell-h')).toBe('22px');
+    widthToggle.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.app-shell.full-width')).toBeNull();
+    expect(widthToggle.textContent?.trim()).toBe('100% Wd');
   });
 
   it('shows order help for the clicked federation only while Help is on', async () => {
@@ -2128,6 +2172,7 @@ describe('App', () => {
     app.onArmySelected('Army A');
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.order-help')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.session-bar')).toBeNull();
 
     const help = [...fixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Help',

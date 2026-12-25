@@ -21,7 +21,7 @@ import { ReplayHandoffService } from './services/replay-handoff.service';
 import { ReplayParserService } from './services/replay-parser.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
-import { expectedResultsCode, expectedSetupCode, turnArchiveName } from './services/turn-archive-name';
+import { expectedResultsCode, expectedSetupCode, turnArchiveName, turnDisplayLabel } from './services/turn-archive-name';
 import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
 import { orderWarnings } from './services/order-check';
@@ -137,6 +137,8 @@ export class App {
   protected simFileChoices: string[] | null = null;
   protected turnLoadChoice: { simFiles: string[]; hasDraft: boolean } | null = null;
   protected clearAllPrompt = false;
+  protected fullWidth = false;
+  private userChoseWidth = false;
   protected statusMessage = '';
   protected warningMessage: string | null = null;
   protected sheetView: 'header' | 'deploy' = 'header';
@@ -173,12 +175,6 @@ export class App {
   private orderClipboard: OrderClipboard | null = null;
   private settingsWalk: { unitId: number; unitIds: number[] | null; paint: boolean; index: number } | null = null;
   protected coordinateClearMenu: 'xy' | EditableChipMode | null = null;
-  protected readonly armyChipDisplayModes = this.chipDisplayModes.filter((mode) =>
-    this.armyChipModes.has(mode.value as ArmyChipMode),
-  );
-  protected readonly fieldChipDisplayModes = this.chipDisplayModes.filter(
-    (mode) => !this.armyChipModes.has(mode.value as ArmyChipMode),
-  );
   protected readonly chipSettingModes = this.chipDisplayModes.filter(
     (mode) =>
       !this.armyChipModes.has(mode.value as ArmyChipMode) &&
@@ -317,6 +313,7 @@ export class App {
       group.forEach((item) => this.orderCodes.add(item.code));
     }
     this.orderCodes.add(0);
+    this.fitWidthIfNeeded();
     orders.additionalOrders.troopTypeFilters.forEach((item) => this.additionalOrderCodes.add(item.code));
     orders.additionalOrders.strategicPointSequence.forEach((item) => this.additionalOrderCodes.add(item.code));
     const rounds = orders.alternativeConditions.roundStartRange;
@@ -410,8 +407,8 @@ export class App {
     return this.replayHandoff.hasResults();
   }
 
-  protected replayFileName(): string {
-    return this.replayHandoff.resultsFileName;
+  protected replayTurnLabel(): string {
+    return turnDisplayLabel(this.replayHandoff.resultsFileName, this.replayHandoff.resultsText ?? '');
   }
 
   protected async openReplay(): Promise<void> {
@@ -2309,6 +2306,38 @@ export class App {
   protected toggleHelp(): void {
     this.help.toggle();
     this.changeDetector.markForCheck();
+    if (this.fullWidth) {
+      requestAnimationFrame(() => this.changeDetector.markForCheck());
+    }
+  }
+
+  protected toggleFullWidth(): void {
+    this.userChoseWidth = true;
+    this.fullWidth = !this.fullWidth;
+    this.changeDetector.markForCheck();
+    if (this.fullWidth) {
+      requestAnimationFrame(() => this.changeDetector.markForCheck());
+    }
+  }
+
+  protected boardCellWidth(): number {
+    const base = this.fullWidth ? this.fittedCellWidth() : 33;
+    return this.isMapZoomed() ? base * 1.5 : base;
+  }
+
+  protected boardCellHeight(): number {
+    return this.isMapZoomed() ? 33 : 22;
+  }
+
+  @HostListener('window:resize')
+  protected onWindowResize(): void {
+    if (!this.userChoseWidth) {
+      this.fitWidthIfNeeded();
+    }
+    if (this.fullWidth) {
+      this.changeDetector.markForCheck();
+      requestAnimationFrame(() => this.changeDetector.markForCheck());
+    }
   }
 
   protected helpView(): OrderHelpView | null {
@@ -3294,8 +3323,8 @@ export class App {
     if (!columns.length || minY === undefined) {
       return null;
     }
-    const cellW = this.isMapZoomed() ? 49.5 : 33;
-    const cellH = this.isMapZoomed() ? 33 : 22;
+    const cellW = this.boardCellWidth();
+    const cellH = this.boardCellHeight();
     const axis = 22;
     const maxY = rows[rows.length - 1]?.[0]?.y ?? minY;
     return {
@@ -3446,6 +3475,25 @@ export class App {
 
   protected isMapZoomed(): boolean {
     return this.mapZoomed && !!this.selectedArmySide;
+  }
+
+  private fittedCellWidth(): number {
+    const cols = this.visibleColumns().length || 45;
+    const shell = document.querySelector('.app-shell') as HTMLElement | null;
+    let width = document.documentElement.clientWidth;
+    if (shell) {
+      const style = getComputedStyle(shell);
+      width = shell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    }
+    return Math.max(16, (width - 22 - 22 - 2) / cols);
+  }
+
+  private fitWidthIfNeeded(): void {
+    if (typeof window === 'undefined') {
+      return;
+    }
+    const usualBoard = 24 + 22 + 22 + 33 * 45 + 2;
+    this.fullWidth = window.innerWidth < usualBoard;
   }
 
   protected visibleColumns(): number[] {

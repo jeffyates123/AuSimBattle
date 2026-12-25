@@ -8,7 +8,7 @@ import { RulesService } from './services/rules.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { BetaDataService } from './services/beta-data.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
-import { expectedResultsCode, expectedSetupCode, turnArchiveName, turnNationGame } from './services/turn-archive-name';
+import { expectedResultsCode, expectedSetupCode, turnArchiveName, turnDisplayLabel, turnNationGame } from './services/turn-archive-name';
 import { blockedSquares } from './services/firing-sight';
 import { marchBudget, reachableSquares, type MarchCosts, type MarchFamily, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
@@ -153,8 +153,8 @@ export class ReplayComponent implements OnDestroy {
     return this.handoff.hasSetup();
   }
 
-  protected setupFileName(): string {
-    return this.handoff.setupFileName;
+  protected setupTurnLabel(): string {
+    return turnDisplayLabel(this.handoff.setupFileName, this.handoff.setupText ?? '');
   }
 
   private async loadBattlefieldReplay(text: string, fileName: string): Promise<void> {

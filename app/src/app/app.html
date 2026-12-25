@@ -1,4 +1,4 @@
-<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.help-open]="help.on()" [class.choice-open]="choiceListOpen()" [style.--cols]="visibleColumns().length">
+<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.full-width]="fullWidth" [class.help-open]="help.on()" [class.choice-open]="choiceListOpen()" [style.--cols]="visibleColumns().length" [style.--cell-w.px]="boardCellWidth()" [style.--cell-h.px]="boardCellHeight()">
   @if (missingSimWarning) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="File not found">
@@ -226,6 +226,21 @@
       @if (loading) {
         <span class="muted">Parsing...</span>
       }
+      <div class="bar-actions">
+        <button type="button" class="session-action" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Setup</button>
+        <button type="button" class="session-action" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Replay</button>
+        @if (hasReplay()) {
+          <button
+            type="button"
+            class="session-action"
+            title="Open the battlefield replay"
+            (click)="openReplay()"
+          >Replay</button>
+          @if (replayTurnLabel()) {
+            <span class="muted turn-label">{{ replayTurnLabel() }}</span>
+          }
+        }
+      </div>
     </div>
   }
 
@@ -277,14 +292,6 @@
           </div>
           <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
           <div class="bar-actions">
-            @if (selectedArmy && parsedTurn?.armies.length) {
-              <button type="button" class="paired-action" [disabled]="!canExport() || exporting" (click)="downloadSimSheet()">
-                {{ exporting ? 'Saving...' : 'Save SIM' }}
-              </button>
-              <button type="button" class="paired-action" [disabled]="loadingSim || !header" (click)="loadMatchingSim()">
-                {{ loadingSim ? 'Loading...' : 'Load SIM' }}
-              </button>
-            }
             @if (loading) {
               <span class="muted">Parsing...</span>
             }
@@ -396,6 +403,38 @@
             }
           </div>
         }
+        <div class="header-actions">
+          <div class="header-actions-row">
+            @if (selectedArmy && parsedTurn?.armies.length) {
+              <button type="button" class="session-action" [disabled]="!canExport() || exporting" (click)="downloadSimSheet()">
+                {{ exporting ? 'Saving...' : 'Save SIM' }}
+              </button>
+              <button type="button" class="session-action" [disabled]="loadingSim || !header" (click)="loadMatchingSim()">
+                {{ loadingSim ? 'Loading...' : 'Load SIM' }}
+              </button>
+            }
+          </div>
+          <div class="header-actions-row">
+            <button type="button" class="session-action" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Setup</button>
+            <button type="button" class="session-action" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Replay</button>
+          </div>
+          <div class="header-actions-row">
+            @if (hasReplay()) {
+              <button
+                type="button"
+                class="session-action"
+                title="Open the battlefield replay"
+                (click)="openReplay()"
+              >Replay</button>
+              @if (replayTurnLabel()) {
+                <span class="muted turn-label">{{ replayTurnLabel() }}</span>
+              }
+            }
+            @if (selectedArmy && parsedTurn?.armies.length) {
+              <button type="button" class="session-action" (click)="askClearAll()">Clear All</button>
+            }
+          </div>
+        </div>
       </div>
       @if (sheetView === 'deploy' && exportError) {
         <p class="error">{{ exportError }}</p>
@@ -408,9 +447,13 @@
       <div class="map-heading">
         <div class="map-title">
           <h2>The Battle field</h2>
-          @if (selectedArmy && parsedTurn?.armies.length) {
-            <button type="button" (click)="askClearAll()">Clear All</button>
-          }
+          <button
+            type="button"
+            class="map-title-action"
+            [attr.aria-pressed]="fullWidth"
+            [title]="fullWidth ? 'Return the planner to its usual width' : 'Fill the window width'"
+            (click)="toggleFullWidth()"
+          >{{ fullWidth ? '50% Wd' : '100% Wd' }}</button>
         </div>
         <div class="map-controls">
           @if (selectedArmy && parsedTurn?.armies.length) {
@@ -440,14 +483,6 @@
               >Tips</button>
               <button
                 type="button"
-                class="mode-toggle help-toggle"
-                [class.active]="help.on()"
-                [attr.aria-pressed]="help.on()"
-                title="Show or hide order help. Click a federation to see its order."
-                (click)="toggleHelp()"
-              >Help</button>
-              <button
-                type="button"
                 class="field-toggle"
                 [class.active]="zoomPressed()"
                 [attr.aria-pressed]="zoomPressed()"
@@ -460,26 +495,18 @@
                 title="Undo the last order change. Ctrl+Z also undoes. Ctrl+Y redoes."
                 (click)="undoLastOrderChange()"
               >Undo</button>
+              <button
+                type="button"
+                class="mode-toggle help-toggle"
+                [class.active]="help.on()"
+                [attr.aria-pressed]="help.on()"
+                title="Show or hide order help. Click a federation to see its order."
+                (click)="toggleHelp()"
+              >Help</button>
             </div>
           }
           <div class="chip-display-picker" role="radiogroup" aria-label="Federation chip display mode">
-          <div class="army-chip-modes">
-            @for (mode of armyChipDisplayModes; track mode.value) {
-              <div class="chip-mode" (contextmenu)="onCoordinateModeContextMenu($event, mode.value)">
-                <button
-                  type="button"
-                  role="radio"
-                  [attr.aria-checked]="chipDisplayMode === mode.value"
-                  [class.active]="chipDisplayMode === mode.value"
-                  [class.has-values]="chipModeHasValues(mode.value)"
-                  class="army"
-                  [title]="mode.label"
-                  (click)="selectChipMode(mode.value)"
-                >{{ mode.short }}</button>
-              </div>
-            }
-          </div>
-          @for (mode of fieldChipDisplayModes; track mode.value + '-' + highlightedFederationId + '-' + highlightedFederationKind + '-' + selectedModeValue(mode.value)) {
+          @for (mode of chipDisplayModes; track mode.value + '-' + highlightedFederationId + '-' + highlightedFederationKind + '-' + selectedModeValue(mode.value)) {
             <div
               class="chip-mode"
               [class.split]="mode.value === 'altCondition'"
@@ -496,8 +523,12 @@
                 [title]="mode.label"
                 (click)="selectChipMode(mode.value)"
               >{{ mode.short }}</button>
-              @if (mode.value === 'fedNo') {
-                <span class="chip-mode-value">{{ selectedModeValue(mode.value) }}</span>
+              @if (mode.value === 'fedNo' || isArmyChipMode(mode.value)) {
+                <span
+                  class="chip-mode-value"
+                  [class.readonly]="isArmyChipMode(mode.value)"
+                  [attr.aria-label]="mode.label"
+                >{{ selectedModeValue(mode.value) }}</span>
               } @else {
                 <input
                   class="chip-mode-value"
@@ -625,34 +656,12 @@
       </svg>
       </div>
       <p class="order-intent">{{ orderIntentLine() }}</p>
+      @if (statusMessage) {
+        <p class="status-line">{{ statusMessage }}</p>
+      }
     </section>
   }
 
-  <div class="session-bar">
-    <span class="status-line">{{ statusMessage }}</span>
-    <div class="session-identity">
-      <button
-        type="button"
-        class="mode-toggle help-toggle"
-        [class.active]="help.on()"
-        [attr.aria-pressed]="help.on()"
-        title="Show or hide order help. Click a federation to see its order."
-        (click)="toggleHelp()"
-      >Help</button>
-      <button type="button" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Battlefield Setup</button>
-      <button type="button" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Battlefield Replay</button>
-      @if (hasReplay()) {
-        <button
-          type="button"
-          title="Open the battlefield replay"
-          (click)="openReplay()"
-        >Battlefield Replay</button>
-        @if (replayFileName()) {
-          <span class="muted">{{ replayFileName() }}</span>
-        }
-      }
-    </div>
-  </div>
   @if (help.on()) {
     <app-order-help-panel [view]="helpView()" />
   }

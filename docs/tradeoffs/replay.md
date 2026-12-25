@@ -6,6 +6,8 @@ The replay is the screen that loads a results turn and steps through initial dep
 
 A results file supplies the rounds. The previous month’s setup supplies the battlefield. If that setup is missing, the replay still runs on a blank field of the same size.
 
+**Load Setup**, **Load Replay**, and **Setup** sit on the title row, above the chip buttons, with the same names and header styling as the planner. The old bottom bar is gone. Beside **Setup**, the screen shows a bold turn label such as `124 D Jan 1813`, not the file name. On a laptop the replay cells shrink so the 45 columns stay on screen.
+
 When a results file holds more than one battle, the screen asks which battle to show.
 
 ## Map and chips

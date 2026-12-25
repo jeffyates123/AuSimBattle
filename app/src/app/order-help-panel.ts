@@ -29,6 +29,12 @@ import { OrderHelpView } from './services/order-help';
       width: 320px;
     }
 
+    @media (max-width: 1554px) {
+      :host {
+        top: 136px;
+      }
+    }
+
     .order-help {
       box-sizing: border-box;
       height: 100%;

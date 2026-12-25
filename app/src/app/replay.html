@@ -5,13 +5,39 @@
   @if (message) {
     <p class="error">{{ message }}</p>
   }
-  @if (!battle) {
-    <div class="load-row">
-      @if (loading) {
-        <span class="muted">Parsing...</span>
+  <div class="load-row">
+    <h1 class="app-title">
+      @if (battle) {
+        Replay Simulated battle No. {{ battle.battleNo }}
+        @if (battle.armyA) {
+          — {{ battle.armyA }}{{ battle.armyB ? ' vs ' + battle.armyB : '' }}
+        }
+        @if (launch?.mainTerrain) {
+          — Main Terrain: {{ launch.mainTerrain }}
+        }
+      } @else {
+        Austerlitz Simulated Battle Replay
+      }
+    </h1>
+    @if (loading) {
+      <span class="muted">Parsing...</span>
+    }
+    <div class="bar-actions">
+      <button type="button" class="session-action" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(setupFile)">Load Setup</button>
+      <button type="button" class="session-action" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(turnFile)">Load Replay</button>
+      @if (hasSetup()) {
+        <button
+          type="button"
+          class="session-action"
+          title="Open the battlefield setup"
+          (click)="openSetup()"
+        >Setup</button>
+        @if (setupTurnLabel()) {
+          <span class="muted turn-label">{{ setupTurnLabel() }}</span>
+        }
       }
     </div>
-  }
+  </div>
 
   @if (battleChoices.length > 1) {
     <div class="warning-backdrop">
@@ -32,15 +58,6 @@
 
   @if (battle) {
     <section class="map panel">
-      <h2 class="replay-title">
-        Replay Simulated battle No. {{ battle.battleNo }}
-        @if (battle.armyA) {
-          — {{ battle.armyA }}{{ battle.armyB ? ' vs ' + battle.armyB : '' }}
-        }
-        @if (launch?.mainTerrain) {
-          — Main Terrain: {{ launch.mainTerrain }}
-        }
-      </h2>
       <div class="replay-modes">
         <button
           type="button"
@@ -207,30 +224,6 @@
       </div>
     </section>
   }
-  <div class="session-bar">
-    <div class="session-identity">
-      <button
-        type="button"
-        class="mode-toggle"
-        [class.active]="help.on()"
-        [attr.aria-pressed]="help.on()"
-        title="Show or hide order help. Click a federation to see its order."
-        (click)="toggleHelp()"
-      >Help</button>
-      <button type="button" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(setupFile)">Load Battlefield Setup</button>
-      <button type="button" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(turnFile)">Load Battlefield Replay</button>
-      @if (hasSetup()) {
-        <button
-          type="button"
-          title="Open the battlefield setup"
-          (click)="openSetup()"
-        >Battlefield Setup</button>
-        @if (setupFileName()) {
-          <span class="muted">{{ setupFileName() }}</span>
-        }
-      }
-    </div>
-  </div>
   @if (help.on()) {
     <app-order-help-panel [view]="helpView()" />
   }

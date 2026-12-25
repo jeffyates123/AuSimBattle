@@ -13,6 +13,8 @@ const MONTHS: Record<string, string> = {
   december: '12',
 };
 
+const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 export type TurnSheetKind = 'Setup' | 'Battle';
 
 export function turnNationGame(text: string): { gameNo: string; letter: string } | null {
@@ -49,7 +51,7 @@ export function turnArchiveFolder(fileName: string): string | null {
 
 export function turnShortCodeFromName(fileName: string): string | null {
   const base = fileName.split(/[/\\]/).pop() ?? fileName;
-  const match = base.match(/^(\d+)([A-Za-z])(\d{2})(\d{2})(?:\.[^.]+)?$/i);
+  const match = base.match(/^(\d+)([A-Za-z])(\d{2})(\d{2})(?:_(?:R|S|RS)|_.+_(?:R|S|RS))?(?:\.[^.]+)?$/i);
   if (!match) {
     return null;
   }
@@ -58,6 +60,53 @@ export function turnShortCodeFromName(fileName: string): string | null {
     return null;
   }
   return `${match[1]}${match[2].toUpperCase()}${match[3]}${match[4]}`;
+}
+
+export function turnKindSuffix(text: string): 'S' | 'R' | 'RS' | null {
+  const setup = /The Battle field/i.test(text);
+  const results = /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text);
+  if (setup && results) {
+    return 'RS';
+  }
+  if (results) {
+    return 'R';
+  }
+  if (setup) {
+    return 'S';
+  }
+  return null;
+}
+
+export function collectionFolderName(text: string): string | null {
+  const identity = turnNationGame(text);
+  if (!identity) {
+    return null;
+  }
+  const gameDigits = identity.gameNo.split('-')[1] ?? '';
+  return gameDigits ? `${gameDigits}_${identity.letter}` : null;
+}
+
+export function collectionTurnFileName(fileName: string, text: string): string | null {
+  const code = turnShortCode(text) ?? turnShortCodeFromName(fileName);
+  const suffix = turnKindSuffix(text);
+  if (!code || !suffix) {
+    return null;
+  }
+  const base = (fileName.split(/[/\\]/).pop() ?? fileName).replace(/\.(txt|pdf)$/i, '');
+  const stem = base.replace(/_(?:R|S|RS)$/i, '');
+  if (stem.toUpperCase() === code) {
+    return `${code}_${suffix}.txt`;
+  }
+  return `${code}_${stem}_${suffix}.txt`;
+}
+
+export function collectionSimFileName(state: string, sim: number | string, suffix: 'S' | 'R' | 'RS'): string {
+  const safeState = state.replace(/[\\/:*?"<>|]/g, '').trim() || 'Unknown';
+  return `SIM Sheet v0.6-${safeState} Sim ${sim}_${suffix}.xlsx`;
+}
+
+export function turnDisplayLabel(fileName: string, text = ''): string {
+  return labelFromFileName(fileName, text) ?? labelFromText(text) ?? '';
 }
 
 export function turnShortCode(text: string): string | null {
@@ -90,6 +139,55 @@ export function expectedResultsCode(fileName: string, text: string): string | nu
 export function expectedSetupCode(fileName: string, text: string): string | null {
   const code = turnShortCodeFromName(fileName) ?? turnShortCode(text);
   return code ? previousTurnShortCode(code) : null;
+}
+
+function labelFromFileName(fileName: string, text: string): string | null {
+  const base = fileName.split(/[/\\]/).pop() ?? fileName;
+  const code = turnShortCodeFromName(fileName);
+  if (code) {
+    return labelFromCode(code);
+  }
+  const lead = base.match(/^(\d+)([A-Za-z])/);
+  if (!lead) {
+    return null;
+  }
+  const namedMonth = base.match(
+    /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{4})\b/i,
+  );
+  if (namedMonth) {
+    return formatTurnLabel(lead[1], lead[2], MONTHS[namedMonth[1].toLowerCase()], namedMonth[2]);
+  }
+  const textMonth = text.match(/Month:\s*([A-Za-z]+)\s+(\d{4})/i);
+  if (!textMonth) {
+    return null;
+  }
+  return formatTurnLabel(lead[1], lead[2], MONTHS[textMonth[1].toLowerCase()], textMonth[2]);
+}
+
+function labelFromText(text: string): string | null {
+  const identity = turnNationGame(text);
+  const monthMatch = text.match(/Month:\s*([A-Za-z]+)\s+(\d{4})/i);
+  if (!identity || !monthMatch) {
+    return null;
+  }
+  const gameDigits = identity.gameNo.split('-')[1] ?? '';
+  return formatTurnLabel(gameDigits, identity.letter, MONTHS[monthMatch[1].toLowerCase()], monthMatch[2]);
+}
+
+function labelFromCode(code: string): string | null {
+  const match = code.match(/^(\d+)([A-Z])(\d{2})(\d{2})$/);
+  if (!match) {
+    return null;
+  }
+  return formatTurnLabel(match[1], match[2], match[3], `18${match[4]}`);
+}
+
+function formatTurnLabel(game: string, letter: string, month: string | undefined, year: string): string | null {
+  const monthIndex = Number(month) - 1;
+  if (!game || !letter || monthIndex < 0 || monthIndex > 11 || !/^\d{4}$/.test(year)) {
+    return null;
+  }
+  return `${game} ${letter.toUpperCase()} ${MONTH_LABELS[monthIndex]} ${year}`;
 }
 
 function shiftTurnShortCode(code: string, delta: number): string | null {

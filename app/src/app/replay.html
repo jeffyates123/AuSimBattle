@@ -1,7 +1,8 @@
-<main class="app-shell" [class.help-open]="help.on()" [style.--cols]="45">
+<main class="app-shell" [class.help-open]="help.on()" [class.full-width]="fillsWindow()" [class.laptop-layout]="layout.laptop()" [style.--cols]="45" [style.--cell-w.px]="boardCellWidth()" [style.--cell-h.px]="22">
   <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
   <input #setupFile id="setupFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onSetupFileSelected($event)" hidden />
 
+  <div class="board-column">
   @if (message) {
     <p class="error">{{ message }}</p>
   }
@@ -99,6 +100,13 @@
           title="Show or hide order help. Click a federation to see its order."
           (click)="toggleHelp()"
         >Help</button>
+        <button
+          type="button"
+          class="mode-toggle"
+          [attr.aria-pressed]="layout.laptop()"
+          [title]="layout.laptop() ? 'Switch to the Wide layout' : 'Switch to the Laptop layout'"
+          (click)="toggleLayout()"
+        >{{ layoutLabel() }}</button>
         <div class="replay-chip-modes" role="radiogroup" aria-label="Federation chip display">
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedNo'" [class.active]="chipMode === 'fedNo'" (click)="chipMode = 'fedNo'">No</button>
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedType'" [class.active]="chipMode === 'fedType'" (click)="chipMode = 'fedType'">Ty</button>
@@ -224,6 +232,7 @@
       </div>
     </section>
   }
+  </div>
   @if (help.on()) {
     <app-order-help-panel [view]="helpView()" />
   }

@@ -38,11 +38,78 @@
   padding: 12px;
 }
 
-.app-shell.help-open {
+.board-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.app-shell.full-width .board-column {
+  align-items: stretch;
   width: 100%;
-  max-width: 100vw;
-  padding-right: 348px;
+}
+
+.app-shell.help-open {
+  display: grid;
+  grid-template-columns: max-content 320px;
+  column-gap: 12px;
+  align-items: start;
+  width: max-content;
+  max-width: 100%;
   overflow-x: auto;
+}
+
+.app-shell.help-open.full-width {
+  width: 100%;
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  overflow-x: hidden;
+}
+
+.app-shell.help-open.full-width .sheet-head,
+.app-shell.help-open.full-width .map {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-shell.help-open > .board-column {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.app-shell.help-open > app-order-help-panel {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.app-shell.help-open.full-width .map-heading {
+  flex-wrap: wrap;
+  width: 100%;
+  max-width: 100%;
+}
+
+.app-shell.help-open.full-width .map-controls {
+  flex-wrap: wrap;
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-shell.help-open.full-width .chip-display-picker {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-shell.help-open .load-row {
+  flex-wrap: wrap;
+}
+
+.app-shell.help-open .load-row .bar-actions {
+  margin-left: 0;
 }
 
 .mode-toggle.active {
@@ -178,7 +245,8 @@ app-replay .app-shell {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  align-items: flex-start;
+  align-items: flex-end;
+  justify-self: end;
   gap: 2px;
   align-self: center;
   max-height: 62px;
@@ -187,6 +255,7 @@ app-replay .app-shell {
 .header-actions-row {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
   min-height: 18px;
 }
@@ -546,7 +615,7 @@ input[type='date'] {
 
 .map-view-modes {
   display: grid;
-  grid-template-columns: repeat(3, 56px);
+  grid-template-columns: repeat(4, 56px);
   grid-auto-rows: auto;
   gap: 2px 4px;
   align-self: start;
@@ -756,13 +825,8 @@ span.chip-mode-value {
 }
 
 @media (max-width: 1554px) {
-  .app-shell.help-open {
-    padding-right: 12px;
-    overflow-x: hidden;
-  }
-
   .map-view-modes {
-    grid-template-columns: repeat(3, 48px);
+    grid-template-columns: repeat(4, 48px);
   }
 
   .chip-mode {
@@ -781,6 +845,58 @@ span.chip-mode-value {
   .map-view-modes button {
     padding: 2px 3px;
     font-size: 11px;
+  }
+}
+
+@media (max-width: 1365px) {
+  .deploy-heading .app-title {
+    font-size: 1.05rem;
+  }
+
+  .sheet-fields {
+    grid-template-columns:
+      max-content minmax(72px, max-content)
+      max-content minmax(96px, max-content)
+      max-content minmax(108px, max-content)
+      max-content minmax(128px, max-content);
+    column-gap: 6px;
+  }
+}
+
+@media (max-width: 1280px) {
+  .deploy-heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .deploy-heading .app-title {
+    display: none;
+  }
+
+  .sheet-fields {
+    column-gap: 4px;
+  }
+
+  .header-actions .session-action {
+    width: 72px;
+  }
+
+  .map-heading {
+    flex-wrap: wrap;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .map-controls {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .chip-display-picker {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
   }
 }
 
@@ -842,6 +958,10 @@ span.chip-mode-value {
   border-bottom: 1px solid #0f1723;
 }
 
+.cell:has(.save-error) {
+  z-index: 8;
+}
+
 .cell.strategic::before,
 .cell.entrenched::before {
   content: '';
@@ -853,7 +973,7 @@ span.chip-mode-value {
 }
 
 .cell.strategic::before {
-  border: 3px solid #fff;
+  border: 4px dashed #fff;
 }
 
 .cell.entrenched::before {
@@ -862,7 +982,9 @@ span.chip-mode-value {
 
 .cell.strategic.entrenched::before {
   border: 3px solid #333;
-  box-shadow: inset 0 0 0 3px #fff;
+  box-shadow: inset 0 0 0 4px #fff;
+  outline: 4px dashed #fff;
+  outline-offset: -4px;
 }
 
 .map-grid.placing-entrenchment .cell {
@@ -919,6 +1041,59 @@ span.chip-mode-value {
   display: grid;
 }
 
+.commander-influence {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: rgba(0, 188, 212, 0.38);
+  box-shadow: inset 0 0 0 2px #004d61;
+}
+
+.commander-stars {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+}
+
+.commander-stars i {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  color: #1a1204;
+  font-size: 9px;
+  font-style: normal;
+  line-height: 9px;
+  text-align: center;
+  text-shadow: 0 0 2px #fffde7, 0 0 1px #fff, 0 0 2px #000;
+}
+
+.commander-stars i::before {
+  content: '★';
+}
+
+.commander-stars i:nth-child(1) {
+  top: 0;
+  left: 0;
+}
+
+.commander-stars i:nth-child(2) {
+  top: 0;
+  right: 0;
+}
+
+.commander-stars i:nth-child(3) {
+  bottom: 0;
+  left: 0;
+}
+
+.commander-stars i:nth-child(4) {
+  right: 0;
+  bottom: 0;
+}
+
 .selection-box {
   position: absolute;
   inset: 0;
@@ -963,6 +1138,36 @@ span.chip-mode-value {
 
 .unit-card.fixed {
   cursor: default;
+}
+
+.unit-card.save-error,
+.unit-card.save-error.armed,
+.unit-card.save-error.next-paint,
+.unit-card.save-error.next-deploy,
+.unit-card.save-error.last-placed,
+.unit-card.save-error.range-selected {
+  z-index: 6;
+  overflow: visible;
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    0 0 0 2px #111,
+    0 0 0 4px #ffe14a;
+}
+
+.save-error-mark {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  margin-left: -6px;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 9px solid #ffe14a;
+  filter: drop-shadow(0 0 1px #111) drop-shadow(0 1px 0 #111);
+  pointer-events: none;
+  z-index: 8;
 }
 
 .unit-card.armed,
@@ -1080,6 +1285,29 @@ span.chip-mode-value {
   opacity: 0.35;
 }
 
+.unit-card.save-error,
+.unit-card.save-error.armed,
+.unit-card.save-error.armed.army-a-chip,
+.unit-card.save-error.armed.army-b-chip,
+.unit-card.save-error.next-paint,
+.unit-card.save-error.next-paint.army-a-chip,
+.unit-card.save-error.next-paint.army-b-chip,
+.unit-card.save-error.next-deploy,
+.unit-card.save-error.last-placed,
+.unit-card.save-error.range-selected,
+.palette-grid > .unit-card.save-error.next-deploy,
+.cell-chips .unit-card.save-error.next-deploy,
+.cell-chips .unit-card.save-error.range-selected,
+.cell-chips .unit-card.save-error.last-placed {
+  z-index: 6;
+  overflow: visible;
+  outline: none;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    0 0 0 2px #111,
+    0 0 0 4px #ffe14a;
+}
+
 .group-drag-preview {
   position: fixed;
   top: -2000px;
@@ -1179,7 +1407,7 @@ span.chip-mode-value {
 }
 
 .app-shell.help-open.choice-open .warning-backdrop {
-  right: 348px;
+  right: 0;
 }
 
 .warning-dialog {

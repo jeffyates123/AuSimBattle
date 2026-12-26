@@ -1,0 +1,6 @@
+{
+  "/api/collection": {
+    "target": "http://127.0.0.1:4202",
+    "secure": false
+  }
+}

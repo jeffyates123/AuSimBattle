@@ -63,6 +63,14 @@ describe('TurnParserService battlefield', () => {
     expect(armyB?.units[3]).toMatchObject({ id: 4, troopCode: 'Fu', start: null });
     expect(armyB?.units.some((unit) => unit.id === 3)).toBe(true);
     expect(armyB?.units.some((unit) => unit.id === 4)).toBe(true);
+    expect(battle.commanderComc).toBe(18);
+  });
+
+  it('reads Field Marshal NEY command capability from the France setup', () => {
+    const text = readFileSync(resolve(process.cwd(), '../Austerlitz-Sim-Battle-Turns/136_F/136F0109_S.txt'), 'utf8');
+    const battle = parser.parse(text);
+    expect(battle.header.state).toBe('France');
+    expect(battle.commanderComc).toBe(18);
   });
 
   it('paints a Denmark battlefield that has blank lines between rows', () => {
@@ -71,6 +79,7 @@ describe('TurnParserService battlefield', () => {
 
     expect(battle.simNumber).toBe(196);
     expect(battle.header.army).toBe('Army A');
+    expect(battle.commanderComc).toBe(20);
     expect(battle.battleBrief.mainTerrain).toBe('B');
     expect(battle.battleBrief.fortress).toBeNull();
     expect(battle.battleBrief.deploymentAreaA.maxFederations).toBe(102);

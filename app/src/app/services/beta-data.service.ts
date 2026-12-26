@@ -1,5 +1,6 @@
 import { isDevMode, Injectable } from '@angular/core';
 import { readTurnFile } from './pdf-turn';
+import { collectionFolderName, collectionTurnFileName, turnFileMatchesCode, turnShortCode } from './turn-archive-name';
 
 export interface BattleSummary {
   id: string;
@@ -77,6 +78,42 @@ export class BetaDataService {
     } catch {
       return null;
     }
+  }
+
+  async archiveTurn(fileName: string, turnText: string): Promise<void> {
+    const folder = collectionFolderName(turnText, fileName);
+    const storedName = collectionTurnFileName(fileName, turnText);
+    if (!folder || !storedName) {
+      return;
+    }
+    await this.request('/api/collection/turn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ folder, fileName: storedName, turnText }),
+    });
+  }
+
+  async saveCollectionSheet(
+    folder: string,
+    fileName: string,
+    buffer: ArrayBuffer,
+  ): Promise<{ ok: boolean; error: string | null }> {
+    const response = await this.request('/api/collection/sheet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        folder,
+        fileName,
+        sheetBase64: this.toBase64(buffer),
+      }),
+    });
+    if (!response) {
+      return { ok: false, error: 'The collection store did not answer.' };
+    }
+    if (!response.ok) {
+      return { ok: false, error: await this.readError(response, 'The SIM sheet could not be written.') };
+    }
+    return { ok: true, error: null };
   }
 
   async attachSheet(battleId: string, fileName: string, buffer: ArrayBuffer): Promise<StoreResult> {
@@ -157,6 +194,85 @@ export class BetaDataService {
         }
       }
     }
+    return this.readCollectionTurn(code, kind);
+  }
+
+  private async readCollectionTurn(
+    code: string,
+    kind: 'results' | 'setup',
+  ): Promise<{ fileName: string; turnText: string } | null> {
+    const index = await this.readCollectionIndex();
+    if (!index) {
+      return null;
+    }
+    const candidates: Array<{ folder: string; fileName: string; txt: boolean }> = [];
+    for (const [folder, entry] of Object.entries(index.folders ?? {})) {
+      for (const fileName of entry.turns ?? []) {
+        if (!turnFileMatchesCode(fileName, code)) {
+          continue;
+        }
+        candidates.push({
+          folder,
+          fileName,
+          txt: fileName.toLowerCase().endsWith('.txt'),
+        });
+      }
+    }
+    candidates.sort((left, right) => Number(right.txt) - Number(left.txt));
+    for (const candidate of candidates) {
+      const loaded = await this.readCollectionFile(candidate.folder, candidate.fileName);
+      if (loaded && this.turnMatchesKind(loaded.turnText, kind)) {
+        return loaded;
+      }
+    }
+    return this.readCollectionTurnByText(code, kind, index);
+  }
+
+  private async readCollectionTurnByText(
+    code: string,
+    kind: 'results' | 'setup',
+    index: { folders?: Record<string, { turns?: string[] }> },
+  ): Promise<{ fileName: string; turnText: string } | null> {
+    for (const [folder, entry] of Object.entries(index.folders ?? {})) {
+      for (const fileName of entry.turns ?? []) {
+        if (turnFileMatchesCode(fileName, code) || !fileName.toLowerCase().endsWith('.txt')) {
+          continue;
+        }
+        const loaded = await this.readCollectionFile(folder, fileName);
+        if (loaded && this.turnMatchesKind(loaded.turnText, kind) && turnShortCode(loaded.turnText) === code.toUpperCase()) {
+          return loaded;
+        }
+      }
+    }
+    return null;
+  }
+
+  private async readCollectionFile(folder: string, fileName: string): Promise<{ fileName: string; turnText: string } | null> {
+    const live = await this.readServedFile(
+      `/api/collection/file?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(fileName)}`,
+      fileName,
+    );
+    if (live) {
+      return live;
+    }
+    return this.readServedFile(
+      `/collection/${encodeURIComponent(folder)}/${encodeURIComponent(fileName)}`,
+      fileName,
+    );
+  }
+
+  private async readCollectionIndex(): Promise<{ folders?: Record<string, { turns?: string[]; sheets?: string[] }> } | null> {
+    for (const url of ['/api/collection/index', '/collection/index.json']) {
+      const response = await this.request(url, { method: 'GET' });
+      if (!response?.ok) {
+        continue;
+      }
+      try {
+        return (await response.json()) as { folders?: Record<string, { turns?: string[]; sheets?: string[] }> };
+      } catch {
+        // Try the copied public index next.
+      }
+    }
     return null;
   }
 
@@ -206,8 +322,8 @@ export class BetaDataService {
   private toBase64(buffer: ArrayBuffer): string {
     const bytes = new Uint8Array(buffer);
     let binary = '';
-    for (let index = 0; index < bytes.length; index += 1) {
-      binary += String.fromCharCode(bytes[index]);
+    for (let index = 0; index < bytes.length; index += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
     }
     return btoa(binary);
   }

@@ -1,4 +1,4 @@
-<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.full-width]="fullWidth" [class.help-open]="help.on()" [class.choice-open]="choiceListOpen()" [style.--cols]="visibleColumns().length" [style.--cell-w.px]="boardCellWidth()" [style.--cell-h.px]="boardCellHeight()">
+<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.full-width]="fullWidth" [class.laptop-layout]="layout.laptop()" [class.help-open]="help.on()" [class.choice-open]="choiceListOpen()" [style.--cols]="visibleColumns().length" [style.--cell-w.px]="boardCellWidth()" [style.--cell-h.px]="boardCellHeight()">
   @if (missingSimWarning) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="File not found">
@@ -12,8 +12,8 @@
   }
   @if (orderWarning) {
     <div class="warning-backdrop">
-      <div class="warning-dialog" role="alertdialog" aria-label="Order does not match the troop type">
-        <p>These orders do not match the troop type.</p>
+      <div class="warning-dialog" role="alertdialog" aria-label="SIM sheet problems">
+        <p>This SIM sheet has problems to fix before saving.</p>
         @for (problem of orderWarning; track problem) {
           <p>{{ problem }}</p>
         }
@@ -220,6 +220,7 @@
   <input #replayFile id="replayFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onReplayFileSelected($event)" hidden />
   <input #simFile id="simFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="onSimFileSelected($event)" hidden />
 
+  <div class="board-column">
   @if (!(parsedTurn && header)) {
     <div class="load-row">
       <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
@@ -392,6 +393,7 @@
                 [class.next-paint]="chipHighlight(unit.id, 'own') === 'next' && !isNextDeploy(unit.id) && !inDeployGroup(unit.id)"
                 [class.range-selected]="inDeployGroup(unit.id)"
                 [class.next-deploy]="isNextDeploy(unit.id)"
+                [class.save-error]="federationHasSaveError(unit.id)"
                 draggable="true"
                 (dragstart)="onUnitDragStart($event, unit.id)"
                 (dragend)="onUnitDragEnd()"
@@ -402,6 +404,9 @@
                 (mouseleave)="leaveFed($event)"
               >
                 <span class="chip-text" [class.wide]="chipText(unit).length > 3">{{ chipText(unit) }}</span>
+                @if (federationHasSaveError(unit.id)) {
+                  <span class="save-error-mark" aria-hidden="true"></span>
+                }
               </div>
             }
           </div>
@@ -450,10 +455,10 @@
           <button
             type="button"
             class="map-title-action"
-            [attr.aria-pressed]="fullWidth"
-            [title]="fullWidth ? 'Return the planner to its usual width' : 'Fill the window width'"
+            [attr.aria-pressed]="layout.laptop()"
+            [title]="layout.laptop() ? 'Switch to the Wide layout' : 'Switch to the Laptop layout'"
             (click)="toggleFullWidth()"
-          >{{ fullWidth ? '50% Wd' : '100% Wd' }}</button>
+          >{{ layoutLabel() }}</button>
         </div>
         <div class="map-controls">
           @if (selectedArmy && parsedTurn?.armies.length) {
@@ -483,6 +488,14 @@
               >Tips</button>
               <button
                 type="button"
+                class="mode-toggle"
+                [class.active]="cmdOn"
+                [attr.aria-pressed]="cmdOn"
+                title="Show the commander area of influence when that federation is selected"
+                (click)="toggleCmd()"
+              >CMD</button>
+              <button
+                type="button"
                 class="field-toggle"
                 [class.active]="zoomPressed()"
                 [attr.aria-pressed]="zoomPressed()"
@@ -503,6 +516,14 @@
                 title="Show or hide order help. Click a federation to see its order."
                 (click)="toggleHelp()"
               >Help</button>
+              <button
+                type="button"
+                class="mode-toggle"
+                [class.active]="errorsOn"
+                [attr.aria-pressed]="errorsOn"
+                title="Mark federations with save errors. Hover a marked federation to read the error."
+                (click)="toggleErrors()"
+              >Err</button>
             </div>
           }
           <div class="chip-display-picker" role="radiogroup" aria-label="Federation chip display mode">
@@ -544,7 +565,7 @@
         </div>
         </div>
       </div>
-      @if (hoveredFed && tipsOn) {
+      @if (tipVisible()) {
         <div class="unit-tip" role="tooltip" [style.left.px]="tipLeft" [style.top.px]="tipTop" (mouseleave)="leaveFed($event)">
           @for (row of tipRows(); track row.label) {
             <div class="tip-row"><span>{{ row.label }}</span><b>{{ row.value }}</b></div>
@@ -578,6 +599,7 @@
               [class.deployment]="inSelectedSetup(cell.x, cell.y)"
               [class.strategic]="onStrategicPoint(cell.x, cell.y)"
               [class.entrenched]="hasEntrenchment(cell.x, cell.y)"
+              [class.commander-cell]="isCommanderCell(cell.x, cell.y)"
               (mouseenter)="onCellMouseEnter($event, cell.x, cell.y)"
               (dragover)="onCellDragOver($event)"
               (drop)="onCellDrop($event, cell.x, cell.y)"
@@ -586,6 +608,12 @@
             >
               @if (selectionOverlay(cell); as shadow) {
                 <span class="selection-box" [style.box-shadow]="shadow"></span>
+              }
+              @if (commanderInfluenceFillVisible(cell.x, cell.y)) {
+                <span class="commander-influence" aria-hidden="true"></span>
+              }
+              @if (isCommanderCell(cell.x, cell.y)) {
+                <span class="commander-stars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
               }
               @if (cellChips(cell.x, cell.y); as chips) {
                 @if (chips.length) {
@@ -608,6 +636,7 @@
                         [class.range-selected]="inMapFederationGroup(occupant.unit.id, occupant.kind)"
                         [class.next-deploy]="isMapSelectStart(occupant.unit.id, occupant.kind)"
                         [class.last-placed]="isLastPlaced(occupant.unit.id) && !inMapFederationGroup(occupant.unit.id, occupant.kind) && !isMapSelectStart(occupant.unit.id, occupant.kind)"
+                        [class.save-error]="federationHasSaveError(occupant.unit.id, occupant.kind)"
                         [class.fallback-coord]="chipIsFallback(occupant.unit, occupant.kind)"
                         [class.alt-dest-assigned]="chipHasCurrentAltDest(occupant.unit, occupant.kind)"
                         [class.group-dragging]="draggingMapGroup && inMapFederationGroup(occupant.unit.id, occupant.kind)"
@@ -621,6 +650,9 @@
                         (mouseleave)="leaveFed($event)"
                       >
                         <span class="chip-text" [class.wide]="chipText(occupant.unit).length > 3">{{ chipText(occupant.unit) }}</span>
+                        @if (federationHasSaveError(occupant.unit.id, occupant.kind)) {
+                          <span class="save-error-mark" aria-hidden="true"></span>
+                        }
                       </div>
                     }
                   </div>
@@ -633,6 +665,10 @@
         }
       </div>
       <svg class="range-overlay" [attr.viewBox]="rangeViewBox()" aria-hidden="true">
+        @if (commanderInfluenceBoundary(); as influence) {
+          <path class="commander-influence-boundary-halo" [attr.d]="influence" fill="none" stroke="#102028" stroke-width="7" stroke-linejoin="miter" stroke-linecap="square" />
+          <path class="commander-influence-boundary" [attr.d]="influence" fill="none" stroke="#00e5ff" stroke-width="3.5" stroke-linejoin="miter" stroke-linecap="square" />
+        }
         @for (border of rangeBorders(); track border.key) {
           <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
         }
@@ -661,6 +697,7 @@
       }
     </section>
   }
+  </div>
 
   @if (help.on()) {
     <app-order-help-panel [view]="helpView()" />

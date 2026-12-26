@@ -4,7 +4,7 @@
   "scripts": {
     "ng": "ng",
     "prestart": "node scripts/copy-sim-sheets.mjs",
-    "start": "ng serve",
+    "start": "node scripts/start-dev.mjs",
     "prebuild": "node scripts/copy-sim-sheets.mjs",
     "build": "ng build",
     "pack:windows": "node ../scripts/pack-windows.mjs",

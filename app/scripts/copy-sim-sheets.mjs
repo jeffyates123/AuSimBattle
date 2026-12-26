@@ -1,10 +1,12 @@
-import { copyFileSync, mkdirSync, readdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const appDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = join(appDir, '..');
 const destination = join(appDir, 'public', 'sim-sheets');
+const collectionRoot = join(repoRoot, 'Austerlitz-Sim-Battle-Turns');
+const collectionPublic = join(appDir, 'public', 'collection');
 
 mkdirSync(destination, { recursive: true });
 
@@ -16,6 +18,9 @@ for (const name of readdirSync(repoRoot)) {
 }
 
 const turnName = /^\d+[A-Za-z]\d{4}\.(txt|pdf)$/i;
+const collectionFolder = /^\d+_[A-Za-z]$/;
+const collectionTurn = /\.(txt|pdf)$/i;
+const collectionSheet = /\.xlsx$/i;
 
 function copyTurnFiles(source, target) {
   mkdirSync(target, { recursive: true });
@@ -33,5 +38,46 @@ function copyTurnFiles(source, target) {
   }
 }
 
-copyTurnFiles(join(repoRoot, 'Austerlitz-Sim-Battle-Turns', 'battle-turns'), join(appDir, 'public', 'battle-turns'));
+function copyCollection() {
+  rmSync(collectionPublic, { recursive: true, force: true });
+  mkdirSync(collectionPublic, { recursive: true });
+  const folders = {};
+  let names;
+  try {
+    names = readdirSync(collectionRoot);
+  } catch {
+    writeFileSync(join(collectionPublic, 'index.json'), JSON.stringify({ folders }, null, 2));
+    return;
+  }
+  for (const folder of names) {
+    if (!collectionFolder.test(folder)) {
+      continue;
+    }
+    const source = join(collectionRoot, folder);
+    const target = join(collectionPublic, folder);
+    mkdirSync(target, { recursive: true });
+    const turns = [];
+    const sheets = [];
+    for (const name of readdirSync(source)) {
+      if (name.startsWith('~$')) {
+        continue;
+      }
+      if (collectionTurn.test(name)) {
+        copyFileSync(join(source, name), join(target, name));
+        turns.push(name);
+        continue;
+      }
+      if (collectionSheet.test(name)) {
+        copyFileSync(join(source, name), join(target, name));
+        copyFileSync(join(source, name), join(destination, name));
+        sheets.push(name);
+      }
+    }
+    folders[folder] = { turns, sheets };
+  }
+  writeFileSync(join(collectionPublic, 'index.json'), JSON.stringify({ folders }, null, 2));
+}
+
+copyTurnFiles(join(collectionRoot, 'battle-turns'), join(appDir, 'public', 'battle-turns'));
 copyTurnFiles(repoRoot, join(appDir, 'public', 'turn-files'));
+copyCollection();

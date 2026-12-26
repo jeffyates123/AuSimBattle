@@ -9,14 +9,9 @@ app-replay {
   font-family: Arial, Helvetica, sans-serif;
 }
 
-@media (max-width: 1554px) {
-  app-replay {
-    --cell-w: max(16px, calc((100vw - 70px) / 45));
-  }
-}
-
-app-replay .app-shell.help-open {
-  --cell-w: max(16px, calc((100vw - 406px) / 45));
+app-replay .app-shell.full-width .map {
+  width: 100%;
+  min-width: 0;
 }
 
 .replay-title {

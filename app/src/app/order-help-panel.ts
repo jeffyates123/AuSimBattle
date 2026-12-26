@@ -29,10 +29,13 @@ import { OrderHelpView } from './services/order-help';
       width: 320px;
     }
 
-    @media (max-width: 1554px) {
-      :host {
-        top: 136px;
-      }
+    :host-context(.app-shell.help-open) {
+      position: sticky;
+      top: 12px;
+      right: auto;
+      bottom: auto;
+      align-self: start;
+      height: calc(100vh - 24px);
     }
 
     .order-help {

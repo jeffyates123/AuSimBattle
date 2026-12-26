@@ -4,6 +4,7 @@
 /dist
 /public/battle-turns
 /public/turn-files
+/public/collection
 /tmp
 /out-tsc
 /bazel-out

@@ -3,12 +3,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import crypto from 'node:crypto';
+import { attachCollectionRoutes, createCollectionStore } from './collection-store.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..', '..');
 const appDist = path.resolve(repoRoot, process.env.APP_DIST ?? 'app/dist/ausim-battle/browser');
 const dataRoot = path.resolve(repoRoot, process.env.DATA_ROOT ?? 'server/data/battles');
+const collectionRoot = path.resolve(repoRoot, process.env.COLLECTION_ROOT ?? 'Austerlitz-Sim-Battle-Turns');
+const collectionStore = createCollectionStore({ collectionRoot, publicRoot: appDist });
 
 const app = express();
 app.disable('x-powered-by');
@@ -243,6 +246,8 @@ app.get('/api/admin/battles/:id/sheet', withLocalSession, requireAdmin, async (r
   }
 });
 
+attachCollectionRoutes(app, collectionStore, { jsonError, withLocalSession });
+
 app.use('/api', (_request, response) => {
   jsonError(response, 404, 'Unknown API route.');
 });
@@ -288,6 +293,19 @@ async function findSetupFile(code, gameDigits, letter, mmyy, sim) {
 
 async function findNamedTurnFile(code, matchesText) {
   const dirs = [path.join(repoRoot, 'Austerlitz-Sim-Battle-Turns', 'battle-turns'), repoRoot];
+  const collectionRoot = path.join(repoRoot, 'Austerlitz-Sim-Battle-Turns');
+  try {
+    const folders = await fs.readdir(collectionRoot, { withFileTypes: true });
+    for (const folder of folders) {
+      if (folder.isDirectory() && /^\d+_[A-Za-z]$/.test(folder.name)) {
+        dirs.push(path.join(collectionRoot, folder.name));
+      }
+    }
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') {
+      throw error;
+    }
+  }
   for (const dir of dirs) {
     let entries;
     try {
@@ -318,7 +336,12 @@ async function findNamedTurnFile(code, matchesText) {
 function isTurnCodeFile(name, code) {
   const parsed = path.parse(name);
   const ext = parsed.ext.toLowerCase();
-  return parsed.name.toUpperCase() === code && (ext === '.txt' || ext === '.pdf');
+  if (ext !== '.txt' && ext !== '.pdf') {
+    return false;
+  }
+  const stem = parsed.name.toUpperCase();
+  const wanted = code.toUpperCase();
+  return stem === wanted || stem.startsWith(`${wanted}_`);
 }
 
 async function findStoredResultsTurn(gameDigits, letter, mmyy, sim) {

@@ -62,6 +62,35 @@ export function turnShortCodeFromName(fileName: string): string | null {
   return `${match[1]}${match[2].toUpperCase()}${match[3]}${match[4]}`;
 }
 
+export function turnFileMatchesCode(fileName: string, code: string): boolean {
+  const wanted = code.toUpperCase();
+  const named = turnShortCodeFromName(fileName);
+  if (named === wanted) {
+    return true;
+  }
+  const base = (fileName.split(/[/\\]/).pop() ?? fileName).replace(/\.(txt|pdf)$/i, '');
+  return base.toUpperCase() === wanted || base.toUpperCase().startsWith(`${wanted}_`);
+}
+
+export function collectionFileSuffix(fileName: string): 'S' | 'R' | 'RS' | null {
+  const base = (fileName.split(/[/\\]/).pop() ?? fileName).replace(/\.(txt|pdf)$/i, '');
+  const match = base.match(/_(RS|R|S)$/i);
+  return match ? (match[1].toUpperCase() as 'S' | 'R' | 'RS') : null;
+}
+
+export function simSheetNameMatches(fileName: string, state: string, sim: number | string): boolean {
+  const base = fileName.split(/[/\\]/).pop() ?? fileName;
+  if (new RegExp(`^\\d+[A-Za-z]\\d{4}_Sim${sim}_(?:RS|R|S)(?:_[0-9]+)?\\.xlsx$`, 'i').test(base)) {
+    return true;
+  }
+  const safeState = state.replace(/[\\/:*?"<>|]/g, '').trim();
+  if (!safeState) {
+    return false;
+  }
+  const escaped = safeState.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^SIM Sheet v0\\.6-${escaped} Sim ${sim}(?:_(?:RS|R|S))?(?:_[0-9]+)?\\.xlsx$`, 'i').test(base);
+}
+
 export function turnKindSuffix(text: string): 'S' | 'R' | 'RS' | null {
   const setup = /The Battle field/i.test(text);
   const results = /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text);
@@ -77,13 +106,21 @@ export function turnKindSuffix(text: string): 'S' | 'R' | 'RS' | null {
   return null;
 }
 
-export function collectionFolderName(text: string): string | null {
+export function collectionFolderName(text: string, fileName = ''): string | null {
   const identity = turnNationGame(text);
-  if (!identity) {
-    return null;
+  if (identity) {
+    const gameDigits = identity.gameNo.split('-')[1] ?? '';
+    if (gameDigits) {
+      return `${gameDigits}_${identity.letter}`;
+    }
   }
-  const gameDigits = identity.gameNo.split('-')[1] ?? '';
-  return gameDigits ? `${gameDigits}_${identity.letter}` : null;
+  return collectionFolderFromTurnName(fileName);
+}
+
+export function collectionFolderFromTurnName(fileName: string): string | null {
+  const code = turnShortCodeFromName(fileName);
+  const match = code?.match(/^(\d+)([A-Z])/);
+  return match ? `${match[1]}_${match[2]}` : null;
 }
 
 export function collectionTurnFileName(fileName: string, text: string): string | null {
@@ -100,9 +137,19 @@ export function collectionTurnFileName(fileName: string, text: string): string |
   return `${code}_${stem}_${suffix}.txt`;
 }
 
-export function collectionSimFileName(state: string, sim: number | string, suffix: 'S' | 'R' | 'RS'): string {
+export function collectionSimFileName(
+  state: string,
+  sim: number | string,
+  suffix: 'S' | 'R' | 'RS',
+  version?: number,
+  turnCode?: string | null,
+): string {
+  const versionSuffix = version ? `_${version}` : '';
+  if (turnCode) {
+    return `${turnCode}_Sim${sim}_${suffix}${versionSuffix}.xlsx`;
+  }
   const safeState = state.replace(/[\\/:*?"<>|]/g, '').trim() || 'Unknown';
-  return `SIM Sheet v0.6-${safeState} Sim ${sim}_${suffix}.xlsx`;
+  return `SIM Sheet v0.6-${safeState} Sim ${sim}_${suffix}${versionSuffix}.xlsx`;
 }
 
 export function turnDisplayLabel(fileName: string, text = ''): string {

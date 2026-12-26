@@ -1,4 +1,4 @@
-import { ChangeDetectorRef, Component, OnDestroy, ViewEncapsulation } from '@angular/core';
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, ViewEncapsulation } from '@angular/core';
 import { Router } from '@angular/router';
 import { ReplayBattle, ReplayFrame, ReplayLaunch, ReplayUnit } from './models/replay';
 import { ArmySide, MapCell, SetupZone } from './models/turn';
@@ -13,6 +13,7 @@ import { blockedSquares } from './services/firing-sight';
 import { marchBudget, reachableSquares, type MarchCosts, type MarchFamily, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
 import { HelpService } from './services/help.service';
+import { BoardLayoutService } from './services/board-layout.service';
 import { OrderHelpPanelComponent } from './order-help-panel';
 import { orderHelp, type OrderHelpView } from './services/order-help';
 
@@ -76,7 +77,9 @@ export class ReplayComponent implements OnDestroy {
     private readonly router: Router,
     private readonly changeDetector: ChangeDetectorRef,
     protected readonly help: HelpService,
+    protected readonly layout: BoardLayoutService,
   ) {
+    this.layout.syncToWindow();
     this.launch = this.handoff.launch;
     if (!this.launch && this.handoff.setupText) {
       this.launch = this.readSetupLaunch(this.handoff.setupText);
@@ -164,6 +167,7 @@ export class ReplayComponent implements OnDestroy {
     }
     this.pendingTurnName = fileName;
     this.handoff.rememberResults(text, fileName);
+    await this.betaData.archiveTurn(fileName, text);
     let setupText: string | null = null;
     if (/The Battle field/i.test(text)) {
       setupText = text;
@@ -190,6 +194,7 @@ export class ReplayComponent implements OnDestroy {
       return;
     }
     this.handoff.rememberSetup(text, fileName, setup);
+    await this.betaData.archiveTurn(fileName, text);
     if (/Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text)) {
       this.handoff.rememberResults(text, fileName);
     } else {
@@ -403,6 +408,33 @@ export class ReplayComponent implements OnDestroy {
   protected toggleHelp(): void {
     this.help.toggle();
     this.changeDetector.markForCheck();
+    requestAnimationFrame(() => this.changeDetector.markForCheck());
+  }
+
+  protected toggleLayout(): void {
+    this.layout.toggle();
+    this.changeDetector.markForCheck();
+    requestAnimationFrame(() => this.changeDetector.markForCheck());
+  }
+
+  protected layoutLabel(): string {
+    return this.layout.label();
+  }
+
+  protected boardCellWidth(): number {
+    return this.layout.cellWidth(45, this.help.on());
+  }
+
+  protected fillsWindow(): boolean {
+    const fitted = this.layout.fittedCellWidth(45);
+    return this.layout.laptop() ? fitted < 33 : fitted > 33;
+  }
+
+  @HostListener('window:resize')
+  protected onWindowResize(): void {
+    this.layout.syncToWindow();
+    this.changeDetector.markForCheck();
+    requestAnimationFrame(() => this.changeDetector.markForCheck());
   }
 
   protected clickUnit(unit: ReplayUnit): void {

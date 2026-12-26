@@ -12,6 +12,7 @@ import {
   StrategicPoint,
   TerrainFeature,
 } from '../models/turn';
+import { turnCommanderComc } from './commander-influence';
 
 @Injectable({ providedIn: 'root' })
 export class TurnParserService {
@@ -35,6 +36,7 @@ export class TurnParserService {
       deploymentAreaB: battleBrief.deploymentAreaB.name,
       battleBrief,
       armies,
+      commanderComc: turnCommanderComc(text, header.state),
     };
   }
 

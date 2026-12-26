@@ -27,21 +27,28 @@ export interface OrderCheckUnit {
 }
 
 export function orderWarnings(units: OrderCheckUnit[]): string[] {
-  const warnings: string[] = [];
+  return orderWarningItems(units).map((item) => item.message);
+}
+
+export function orderWarningItems(units: OrderCheckUnit[]): Array<{ unitId: number; message: string }> {
+  const warnings: Array<{ unitId: number; message: string }> = [];
   for (const unit of units) {
     for (const order of [unit.order, unit.altOrder]) {
       const name = order === null ? undefined : PIONEER_ORDERS[order];
       if (name && !unit.pioneer) {
-        warnings.push(`Federation ${unit.id} ${unit.troopCode} cannot use ${name}. That order is for pioneers.`);
+        warnings.push({
+          unitId: unit.id,
+          message: `Federation ${unit.id} ${unit.troopCode} cannot use ${name}. That order is for pioneers.`,
+        });
       }
     }
     const formation = formationWarning(unit, unit.formation, 'formation');
     if (formation) {
-      warnings.push(formation);
+      warnings.push({ unitId: unit.id, message: formation });
     }
     const alternative = formationWarning(unit, unit.altFormation, 'alternative formation');
     if (alternative) {
-      warnings.push(alternative);
+      warnings.push({ unitId: unit.id, message: alternative });
     }
   }
   return warnings;

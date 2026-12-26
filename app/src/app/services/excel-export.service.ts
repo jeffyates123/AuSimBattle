@@ -3,6 +3,8 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { BattleHeader, FederationOrder } from '../models/battle';
 import { ArmySide, Coordinate } from '../models/turn';
+import { simSheetValidationResults, SimSheetValidationRow } from './sim-sheet-validation';
+import { simSheetNameMatches } from './turn-archive-name';
 
 export interface SimSheetPlacement {
   id: number;
@@ -30,7 +32,7 @@ export class ExcelExportService {
     federationOrders: Map<number, FederationOrder>,
     fortressEntrenchments: Array<{ x: number | null; y: number | null }> = [],
     downloadName?: string,
-  ): Promise<void> {
+  ): Promise<ArrayBuffer> {
     const template = await fetch(this.templateUrl);
     if (!template.ok) {
       throw new Error('The SIM sheet template could not be loaded.');
@@ -45,7 +47,11 @@ export class ExcelExportService {
     );
     const fileName = downloadName ?? this.fileName(header);
     this.rememberWorkbook(fileName, out);
-    const blob = new Blob([out], {
+    return out;
+  }
+
+  downloadWorkbook(data: ArrayBuffer, fileName: string): void {
+    const blob = new Blob([data], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     this.downloadBlob(blob, fileName);
@@ -70,7 +76,12 @@ export class ExcelExportService {
     sheetXml = this.writeFortressXml(sheetXml, fortressEntrenchments);
     sheetXml = this.writeFederationOrdersXml(sheetXml, federationOrders);
     sheetXml = this.writePlacementsXml(sheetXml, placements);
+    sheetXml = this.cacheValidationResults(sheetXml);
     zip.file('xl/worksheets/sheet1.xml', sheetXml);
+    const workbookFile = zip.file('xl/workbook.xml');
+    if (workbookFile) {
+      zip.file('xl/workbook.xml', this.markWorkbookForRecalc(await workbookFile.async('string')));
+    }
     return zip.generateAsync({ type: 'arraybuffer' });
   }
 
@@ -267,6 +278,93 @@ export class ExcelExportService {
     return xml;
   }
 
+  private cacheValidationResults(sheetXml: string): string {
+    const army = this.sheetCellText(sheetXml, 'R4');
+    let xml = sheetXml;
+    for (let row = 13; row <= 122; row += 1) {
+      const results = simSheetValidationResults(this.validationRow(xml, row), army);
+      for (const [column, value] of Object.entries(results)) {
+        xml = this.setFormulaCache(xml, `${column}${row}`, value);
+      }
+    }
+    return xml;
+  }
+
+  private validationRow(sheetXml: string, row: number): SimSheetValidationRow {
+    return {
+      battalionGroup: this.sheetCellText(sheetXml, `C${row}`),
+      startX: this.sheetCellText(sheetXml, `D${row}`),
+      startY: this.sheetCellText(sheetXml, `E${row}`),
+      startAttack: this.sheetCellText(sheetXml, `F${row}`),
+      order: this.sheetCellText(sheetXml, `G${row}`),
+      additionalOrder: this.sheetCellText(sheetXml, `H${row}`),
+      formation: this.sheetCellText(sheetXml, `I${row}`),
+      dest1X: this.sheetCellText(sheetXml, `J${row}`),
+      dest1Y: this.sheetCellText(sheetXml, `K${row}`),
+      dest2X: this.sheetCellText(sheetXml, `L${row}`),
+      dest2Y: this.sheetCellText(sheetXml, `M${row}`),
+      altCondition: this.sheetCellText(sheetXml, `N${row}`),
+      altOrder: this.sheetCellText(sheetXml, `O${row}`),
+      altAdditional: this.sheetCellText(sheetXml, `P${row}`),
+      altFormation: this.sheetCellText(sheetXml, `Q${row}`),
+      altDest1X: this.sheetCellText(sheetXml, `R${row}`),
+      altDest1Y: this.sheetCellText(sheetXml, `S${row}`),
+      altDest2X: this.sheetCellText(sheetXml, `T${row}`),
+      altDest2Y: this.sheetCellText(sheetXml, `U${row}`),
+    };
+  }
+
+  private setFormulaCache(sheetXml: string, address: string, value: string): string {
+    const cell = this.cellXml(sheetXml, address);
+    if (!cell) {
+      return sheetXml;
+    }
+    const cached = value ? `<v>${this.escapeXml(value)}</v>` : '<v/>';
+    const next = /<v\/>|<v>[\s\S]*?<\/v>/.test(cell) ? cell.replace(/<v\/>|<v>[\s\S]*?<\/v>/, cached) : cell.replace(/<\/c>$/, `${cached}</c>`);
+    return sheetXml.replace(cell, next);
+  }
+
+  private sheetCellText(sheetXml: string, address: string): string {
+    const cell = this.cellXml(sheetXml, address);
+    if (!cell) {
+      return '';
+    }
+    const inline = cell.match(/<t[^>]*>([\s\S]*?)<\/t>/);
+    if (inline) {
+      return this.decodeXml(inline[1]).trim();
+    }
+    const value = cell.match(/<v>([\s\S]*?)<\/v>/);
+    return value ? this.decodeXml(value[1]).trim() : '';
+  }
+
+  private cellXml(sheetXml: string, address: string): string | null {
+    const selfClosing = sheetXml.match(new RegExp(`<c r="${address}"[^>]*/>`));
+    const full = sheetXml.match(new RegExp(`<c r="${address}"[^>]*>[\\s\\S]*?</c>`));
+    if (selfClosing && (!full || (selfClosing.index ?? 0) <= (full.index ?? 0))) {
+      return selfClosing[0];
+    }
+    return full?.[0] ?? null;
+  }
+
+  private markWorkbookForRecalc(workbookXml: string): string {
+    if (workbookXml.includes('fullCalcOnLoad')) {
+      return workbookXml;
+    }
+    if (/<calcPr\b[^>]*\/>/.test(workbookXml)) {
+      return workbookXml.replace(/<calcPr\b([^>]*)\/>/, '<calcPr$1 fullCalcOnLoad="1"/>');
+    }
+    return workbookXml.replace('</workbook>', '<calcPr fullCalcOnLoad="1"/></workbook>');
+  }
+
+  private decodeXml(value: string): string {
+    return value
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&apos;/g, "'")
+      .replace(/&amp;/g, '&');
+  }
+
   private setTextCell(sheetXml: string, address: string, value: string | null): string {
     if (!value) {
       return sheetXml;
@@ -302,11 +400,20 @@ export class ExcelExportService {
     return `SIM Sheet v0.6-${state} Sim ${sim}${suffix}.xlsx`;
   }
 
-  async matchingFileNames(header: BattleHeader): Promise<string[]> {
+  async matchingFileNames(header: BattleHeader, folder: string | null = null): Promise<string[]> {
     const names = new Set<string>();
     const base = this.fileName(header);
-    if (await this.workbookExists(base)) {
-      names.add(base);
+    if (folder) {
+      for (const name of await this.collectionSheetNames(header, folder)) {
+        names.add(name);
+      }
+      return [...names].sort((left, right) => this.versionNumber(base, left) - this.versionNumber(base, right));
+    }
+    const candidates = [base, base.replace(/\.xlsx$/i, '_S.xlsx'), base.replace(/\.xlsx$/i, '_R.xlsx'), base.replace(/\.xlsx$/i, '_RS.xlsx')];
+    for (const name of candidates) {
+      if (await this.workbookExists(name)) {
+        names.add(name);
+      }
     }
     for (let version = 1; version <= 99; version += 1) {
       const name = this.fileName(header, version);
@@ -316,7 +423,25 @@ export class ExcelExportService {
       }
       break;
     }
+    for (const name of await this.collectionSheetNames(header, folder)) {
+      names.add(name);
+    }
     return [...names].sort((left, right) => this.versionNumber(base, left) - this.versionNumber(base, right));
+  }
+
+  async readWorkbook(fileName: string, folder: string | null = null): Promise<ArrayBuffer | null> {
+    for (const url of await this.workbookUrls(fileName, folder)) {
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok) {
+        continue;
+      }
+      const buffer = await response.arrayBuffer();
+      const signature = new Uint8Array(buffer, 0, 2);
+      if (signature[0] === 0x50 && signature[1] === 0x4b) {
+        return buffer;
+      }
+    }
+    return null;
   }
 
   rememberWorkbook(fileName: string, data: ArrayBuffer): void {
@@ -365,14 +490,100 @@ export class ExcelExportService {
     return bytes.buffer;
   }
 
-  private async workbookExists(fileName: string): Promise<boolean> {
-    const response = await fetch(`sim-sheets/${encodeURIComponent(fileName)}`, { cache: 'no-store' });
-    if (!response.ok) {
+  private async workbookExists(fileName: string, folder: string | null = null): Promise<boolean> {
+    return (await this.readWorkbook(fileName, folder)) !== null;
+  }
+
+  private async collectionSheetNames(header: BattleHeader, folder: string | null): Promise<string[]> {
+    const index = await this.readCollectionIndex();
+    if (!index?.folders) {
+      return [];
+    }
+    const names: string[] = [];
+    const folders = folder && index.folders[folder] ? [folder] : Object.keys(index.folders);
+    for (const key of folders) {
+      for (const fileName of index.folders[key]?.sheets ?? []) {
+        if (header.state && header.simulationNumber !== null && simSheetNameMatches(fileName, header.state, header.simulationNumber)) {
+          names.push(fileName);
+          continue;
+        }
+        if (folder && key === folder && (await this.workbookMatchesHeader(fileName, header, folder))) {
+          names.push(fileName);
+        }
+      }
+    }
+    return names;
+  }
+
+  private async workbookMatchesHeader(fileName: string, header: BattleHeader, folder: string | null = null): Promise<boolean> {
+    const buffer = await this.readWorkbook(fileName, folder);
+    if (!buffer) {
       return false;
     }
-    const buffer = await response.arrayBuffer();
-    const signature = new Uint8Array(buffer, 0, 2);
-    return signature[0] === 0x50 && signature[1] === 0x4b;
+    try {
+      const workbook = new ExcelJS.Workbook();
+      await workbook.xlsx.load(buffer);
+      const sheet = workbook.getWorksheet('Sheet1') ?? workbook.worksheets[0];
+      if (!sheet) {
+        return false;
+      }
+      const sim = this.cellNumber(sheet.getCell('L3').value);
+      const game = this.cellText(sheet.getCell('F3').value);
+      if (header.simulationNumber !== null && sim !== header.simulationNumber) {
+        return false;
+      }
+      if (header.gameId && game && game.toUpperCase() !== header.gameId.toUpperCase()) {
+        return false;
+      }
+      return sim !== null || !!game;
+    } catch {
+      return false;
+    }
+  }
+
+  private async workbookUrls(fileName: string, folder: string | null = null): Promise<string[]> {
+    const urls: string[] = [];
+    if (folder) {
+      urls.push(`/api/collection/file?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(fileName)}`);
+      urls.push(`collection/${encodeURIComponent(folder)}/${encodeURIComponent(fileName)}`);
+    } else {
+      urls.push(`sim-sheets/${encodeURIComponent(fileName)}`);
+    }
+    const index = await this.readCollectionIndex();
+    for (const [key, entry] of Object.entries(index?.folders ?? {})) {
+      if (folder && key !== folder) {
+        continue;
+      }
+      if ((entry.sheets ?? []).includes(fileName)) {
+        urls.push(`collection/${encodeURIComponent(key)}/${encodeURIComponent(fileName)}`);
+      }
+    }
+    return [...new Set(urls)];
+  }
+
+  private async readCollectionIndex(): Promise<{ folders?: Record<string, { sheets?: string[] }> } | null> {
+    for (const url of ['/api/collection/index', 'collection/index.json']) {
+      try {
+        const response = await fetch(url, { cache: 'no-store' });
+        if (!response.ok) {
+          continue;
+        }
+        return (await response.json()) as { folders?: Record<string, { sheets?: string[] }> };
+      } catch {
+        // Try the copied public index next.
+      }
+    }
+    return null;
+  }
+
+  private cellText(value: ExcelJS.CellValue): string | null {
+    if (typeof value === 'string' && value.trim()) {
+      return value.trim();
+    }
+    if (value && typeof value === 'object' && 'text' in value && typeof value.text === 'string' && value.text.trim()) {
+      return value.text.trim();
+    }
+    return null;
   }
 
   private downloadBlob(blob: Blob, fileName: string): void {

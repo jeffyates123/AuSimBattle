@@ -21,12 +21,15 @@ import { ReplayHandoffService } from './services/replay-handoff.service';
 import { ReplayParserService } from './services/replay-parser.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
-import { expectedResultsCode, expectedSetupCode, turnArchiveName, turnDisplayLabel } from './services/turn-archive-name';
+import { collectionFolderName, collectionSimFileName, expectedResultsCode, expectedSetupCode, turnArchiveName, turnDisplayLabel, turnShortCode, turnShortCodeFromName } from './services/turn-archive-name';
+import { simSheetSaveProblemItems, simSheetSaveProblems, type SimSheetValidationRow } from './services/sim-sheet-validation';
 import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
-import { orderWarnings } from './services/order-check';
+import { orderWarningItems, orderWarnings } from './services/order-check';
+import { commanderInfluenceReach, inCommanderInfluence } from './services/commander-influence';
 import { blockedSquares, type SightCell } from './services/firing-sight';
 import { HelpService } from './services/help.service';
+import { BoardLayoutService } from './services/board-layout.service';
 import { OrderHelpPanelComponent } from './order-help-panel';
 import {
   additionalChoiceWarning,
@@ -80,7 +83,6 @@ type OrderPlanSnapshot = {
 
 type OrderClipboard = {
   sourceId: number;
-  battalionGroup: number | null;
   startAttack: number | null;
   order: number | null;
   additionalOrder: number | null;
@@ -137,14 +139,18 @@ export class App {
   protected simFileChoices: string[] | null = null;
   protected turnLoadChoice: { simFiles: string[]; hasDraft: boolean } | null = null;
   protected clearAllPrompt = false;
-  protected fullWidth = false;
-  private userChoseWidth = false;
+  protected get fullWidth(): boolean {
+    const fitted = this.layout.fittedCellWidth(this.visibleColumns().length);
+    return this.layout.laptop() ? fitted < 33 : fitted > 33;
+  }
   protected statusMessage = '';
   protected warningMessage: string | null = null;
   protected sheetView: 'header' | 'deploy' = 'header';
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
   protected rangeOn = false;
   protected tipsOn = true;
+  protected cmdOn = true;
+  protected errorsOn = false;
   private undoStacks: Record<ArmySide, OrderPlanSnapshot[]> = { A: [], B: [] };
   private redoStacks: Record<ArmySide, OrderPlanSnapshot[]> = { A: [], B: [] };
   private undoOpen: OrderPlanSnapshot | null = null;
@@ -303,6 +309,7 @@ export class App {
     private readonly replayHandoff: ReplayHandoffService,
     private readonly replayParser: ReplayParserService,
     protected readonly help: HelpService,
+    protected readonly layout: BoardLayoutService,
   ) {
     const orders = this.rules.getSimBattleStore().orders;
     orders.formationOrders.forEach((item) => {
@@ -313,7 +320,7 @@ export class App {
       group.forEach((item) => this.orderCodes.add(item.code));
     }
     this.orderCodes.add(0);
-    this.fitWidthIfNeeded();
+    this.layout.syncToWindow();
     orders.additionalOrders.troopTypeFilters.forEach((item) => this.additionalOrderCodes.add(item.code));
     orders.additionalOrders.strategicPointSequence.forEach((item) => this.additionalOrderCodes.add(item.code));
     const rounds = orders.alternativeConditions.roundStartRange;
@@ -1174,16 +1181,20 @@ export class App {
       return;
     }
     if (placed && !this.isDestinationMode(this.chipDisplayMode)) {
-      if (this.placeFederation(unitId, x, y) && this.mapSelectionStartId === unitId && !this.selectedMapFederations.length) {
-        this.clearMapSelectMark();
+      if (this.placeFederation(unitId, x, y)) {
+        this.clearFinishedDropHighlight();
       }
       return;
     }
     if (this.isDestinationMode(this.chipDisplayMode)) {
       if (this.setDestination(unitId, this.chipDisplayMode, x, y)) {
-        this.selectFederation(unitId, 'own');
-        this.armedFederationId = unitId;
         this.statusMessage = `Set ${this.coordinateLabel(this.chipDisplayMode)} for federation ${unitId} to ${x}/${y}.`;
+        if (placed) {
+          this.clearFinishedDropHighlight();
+        } else {
+          this.selectFederation(unitId, 'own');
+          this.armedFederationId = unitId;
+        }
       }
       if (!placed && this.inSelectedSetup(x, y)) {
         this.placeFederation(unitId, x, y);
@@ -1242,10 +1253,19 @@ export class App {
     } finally {
       this.endUndo();
     }
+    this.clearFinishedDropHighlight();
     this.statusMessage = destinationMode
       ? `Set ${this.coordinateLabel(destinationMode)} for ${moves.length} federations.`
       : `Moved ${moves.length} federations.`;
     this.changeDetector.markForCheck();
+  }
+
+  private clearFinishedDropHighlight(): void {
+    this.clearMapFederationSelection();
+    this.clearMapSelectMark();
+    this.highlightedFederationId = null;
+    this.armedFederationId = null;
+    this.lastPlacedFederationId = null;
   }
 
   private groupDragOrigin(unitId: number): Coordinate | null {
@@ -1708,6 +1728,7 @@ export class App {
     }
     this.replayHandoff.rememberSetup(text, fileName, setup);
     this.replayHandoff.clearResults();
+    await this.betaData.archiveTurn(fileName, text);
     await this.loadSetupFile(text, fileName);
     const generation = this.turnLoadGeneration;
     if (this.loadedTurnText !== text || generation !== this.turnLoadGeneration) {
@@ -1739,6 +1760,7 @@ export class App {
       return;
     }
     this.replayHandoff.rememberResults(text, fileName);
+    await this.betaData.archiveTurn(fileName, text);
     if (this.turnFileKinds(text).setup) {
       const setup = this.readSetupLaunch(text);
       if (setup) {
@@ -1870,7 +1892,7 @@ export class App {
     if (!this.selectedArmy) {
       return [];
     }
-    return orderWarnings(this.selectedArmy.units.flatMap((unit) => {
+    const troopProblems = orderWarnings(this.selectedArmy.units.flatMap((unit) => {
       const rule = this.rules.getBattalionRuleByShortName(this.selectedArmy?.name, unit.troopCode);
       if (!rule) {
         return [];
@@ -1888,6 +1910,57 @@ export class App {
         altFormation: row?.alternative.formation ?? null,
       }];
     }));
+    return [...troopProblems, ...this.commanderSaveProblems(), ...this.sheetSaveProblems()];
+  }
+
+  private commanderSaveProblems(): string[] {
+    const federation = this.header?.generalFederation ?? null;
+    if (federation === null || !Number.isFinite(federation)) {
+      return ['The commander is not deployed.'];
+    }
+    if (this.commanderUnitId() === null) {
+      return [`Commander federation ${federation} is not deployed.`];
+    }
+    return [];
+  }
+
+  private sheetSaveProblems(): string[] {
+    if (!this.header) {
+      return [];
+    }
+    this.ensureSheetNumbersForPlaced();
+    const exported = this.sheetExportMaps();
+    const rows: Array<SimSheetValidationRow & { federation: number }> = [];
+    exported.orders.forEach((orderRow, federation) => {
+      const placement = exported.placements.get(federation);
+      rows.push({
+        federation,
+        battalionGroup: this.sheetCellText(orderRow.battalionGroup),
+        startX: this.sheetCellText(placement?.x ?? orderRow.start.x),
+        startY: this.sheetCellText(placement?.y ?? orderRow.start.y),
+        startAttack: this.sheetCellText(orderRow.primary.startAttack),
+        order: this.sheetCellText(orderRow.primary.order),
+        additionalOrder: this.sheetCellText(orderRow.primary.additionalOrder),
+        formation: this.sheetCellText(orderRow.primary.formation),
+        dest1X: this.sheetCellText(orderRow.primary.destination1.x),
+        dest1Y: this.sheetCellText(orderRow.primary.destination1.y),
+        dest2X: this.sheetCellText(orderRow.primary.destination2.x),
+        dest2Y: this.sheetCellText(orderRow.primary.destination2.y),
+        altCondition: this.sheetCellText(orderRow.alternative.condition),
+        altOrder: this.sheetCellText(orderRow.alternative.order),
+        altAdditional: this.sheetCellText(orderRow.alternative.additionalOrder),
+        altFormation: this.sheetCellText(orderRow.alternative.formation),
+        altDest1X: this.sheetCellText(orderRow.alternative.destination1.x),
+        altDest1Y: this.sheetCellText(orderRow.alternative.destination1.y),
+        altDest2X: this.sheetCellText(orderRow.alternative.destination2.x),
+        altDest2Y: this.sheetCellText(orderRow.alternative.destination2.y),
+      });
+    });
+    return simSheetSaveProblems(rows, this.header.army === 'Army B' ? 'Army B' : 'Army A');
+  }
+
+  private sheetCellText(value: number | null | undefined): string {
+    return value === null || value === undefined ? '' : String(value);
   }
 
   protected async downloadSimSheet(): Promise<void> {
@@ -1899,6 +1972,7 @@ export class App {
       this.orderWarning = problems.length > 8
         ? [...problems.slice(0, 8), `And ${problems.length - 8} more.`]
         : problems;
+      this.showSaveErrors();
       this.changeDetector.markForCheck();
       return;
     }
@@ -1919,10 +1993,13 @@ export class App {
     this.missingSimWarning = null;
     this.simFileChoices = null;
     try {
-      const existing = await this.excelExport.matchingFileNames(this.header);
-      const fileName = this.excelExport.fileName(this.header);
+      const existing = await this.excelExport.matchingFileNames(
+        this.header,
+        this.collectionFolder(),
+      );
+      const fileName = this.preferredSimFileName(existing);
       if (existing.includes(fileName)) {
-        this.savePrompt = { fileName, nextName: this.excelExport.fileName(this.header, this.nextVersion(existing)) };
+        this.savePrompt = { fileName, nextName: this.nextSimFileName(existing) };
         return;
       }
       await this.writeSimSheet(fileName);
@@ -1963,9 +2040,12 @@ export class App {
     this.missingSimWarning = null;
     this.savePrompt = null;
     try {
-      const names = await this.excelExport.matchingFileNames(this.header);
+      const names = await this.excelExport.matchingFileNames(
+        this.header,
+        this.collectionFolder(),
+      );
       if (names.length === 0) {
-        this.missingSimWarning = this.excelExport.fileName(this.header);
+        this.missingSimWarning = this.preferredSimFileName([]);
         return;
       }
       if (names.length === 1) {
@@ -2001,7 +2081,10 @@ export class App {
     }
     let names: string[] = [];
     try {
-      names = await this.excelExport.matchingFileNames(this.header);
+      names = await this.excelExport.matchingFileNames(
+        this.header,
+        this.collectionFolder(),
+      );
     } catch (error) {
       if (generation !== this.turnLoadGeneration) {
         return;
@@ -2074,6 +2157,59 @@ export class App {
     }
   }
 
+  private collectionFolder(): string | null {
+    return this.loadedTurnText
+      ? collectionFolderName(this.loadedTurnText, this.replayHandoff.setupFileName)
+      : collectionFolderName('', this.replayHandoff.setupFileName);
+  }
+
+  private collectionTurnCode(): string | null {
+    return (this.loadedTurnText ? turnShortCode(this.loadedTurnText) : null)
+      ?? turnShortCodeFromName(this.replayHandoff.setupFileName);
+  }
+
+  private collectionSimName(suffix: 'S' | 'R' | 'RS', version?: number): string {
+    return collectionSimFileName(
+      this.header?.state ?? 'Unknown',
+      this.header?.simulationNumber ?? 'Unknown',
+      suffix,
+      version,
+      this.collectionTurnCode(),
+    );
+  }
+
+  private preferredSimFileName(existing: string[]): string {
+    const folder = this.collectionFolder();
+    if (!folder || !this.header) {
+      return this.header ? this.excelExport.fileName(this.header) : 'SIM Sheet.xlsx';
+    }
+    const rs = this.collectionSimName('RS');
+    const setup = this.collectionSimName('S');
+    if (existing.includes(rs) || this.hasReplay()) {
+      return rs;
+    }
+    if (existing.includes(setup)) {
+      return setup;
+    }
+    return this.hasReplay() ? rs : setup;
+  }
+
+  private nextSimFileName(existing: string[]): string {
+    const folder = this.collectionFolder();
+    if (!folder || !this.header) {
+      return this.header ? this.excelExport.fileName(this.header, this.nextVersion(existing)) : 'SIM Sheet.xlsx';
+    }
+    const preferred = this.preferredSimFileName(existing);
+    const suffix = /_RS(?:_\d+)?\.xlsx$/i.test(preferred) ? 'RS' : /_R(?:_\d+)?\.xlsx$/i.test(preferred) ? 'R' : 'S';
+    let version = 1;
+    let name = this.collectionSimName(suffix, version);
+    while (existing.includes(name)) {
+      version += 1;
+      name = this.collectionSimName(suffix, version);
+    }
+    return name;
+  }
+
   private nextVersion(existing: string[]): number {
     let version = 1;
     while (this.header && existing.includes(this.excelExport.fileName(this.header, version))) {
@@ -2088,7 +2224,7 @@ export class App {
     }
     this.ensureSheetNumbersForPlaced();
     const exported = this.sheetExportMaps();
-    await this.excelExport.exportSetup(
+    const workbook = await this.excelExport.exportSetup(
       this.header,
       this.selectedArmySide,
       exported.placements,
@@ -2096,28 +2232,39 @@ export class App {
       this.keptFortressEntrenchments(),
       fileName,
     );
-    this.statusMessage = `SIM sheet saved as ${fileName}.`;
+    const folder = this.collectionFolder();
+    const sheetProblems = this.sheetSaveProblems();
+    if (folder && workbook) {
+      const saved = await this.betaData.saveCollectionSheet(folder, fileName, workbook);
+      if (saved.ok) {
+        this.statusMessage = sheetProblems.length
+          ? `SIM sheet saved as ${folder}/${fileName}. Excel will mark ${sheetProblems.length} fail${sheetProblems.length === 1 ? '' : 's'} on this sheet.`
+          : `SIM sheet saved as ${folder}/${fileName}.`;
+        await this.storeSheetForBeta(fileName);
+        return;
+      }
+      this.excelExport.downloadWorkbook(workbook, fileName);
+      this.exportError = `The SIM sheet could not be written to ${folder}: ${saved.error ?? 'The collection store did not save it.'}`;
+      this.statusMessage = `SIM sheet downloaded as ${fileName}.`;
+      await this.storeSheetForBeta(fileName);
+      return;
+    }
+    if (workbook) {
+      this.excelExport.downloadWorkbook(workbook, fileName);
+    }
+    this.exportError = 'This turn has no collection folder, so the SIM sheet was downloaded instead of saved.';
+    this.statusMessage = `SIM sheet downloaded as ${fileName}.`;
     await this.storeSheetForBeta(fileName);
   }
 
   private async readSimFile(fileName: string): Promise<void> {
-    const buffer = await this.fetchWorkbook(fileName);
+    const buffer = await this.excelExport.readWorkbook(fileName, this.collectionFolder());
     if (!buffer) {
       this.missingSimWarning = fileName;
       return;
     }
     const setup = await this.excelExport.readSetup(buffer);
     this.applySimSheet(setup, fileName);
-  }
-
-  private async fetchWorkbook(fileName: string): Promise<ArrayBuffer | null> {
-    const response = await fetch(`sim-sheets/${encodeURIComponent(fileName)}`, { cache: 'no-store' });
-    if (!response.ok) {
-      return null;
-    }
-    const buffer = await response.arrayBuffer();
-    const signature = new Uint8Array(buffer, 0, 2);
-    return signature[0] === 0x50 && signature[1] === 0x4b ? buffer : null;
   }
 
   protected saveDraftNow(): void {
@@ -2306,22 +2453,21 @@ export class App {
   protected toggleHelp(): void {
     this.help.toggle();
     this.changeDetector.markForCheck();
-    if (this.fullWidth) {
-      requestAnimationFrame(() => this.changeDetector.markForCheck());
-    }
+    requestAnimationFrame(() => this.changeDetector.markForCheck());
   }
 
   protected toggleFullWidth(): void {
-    this.userChoseWidth = true;
-    this.fullWidth = !this.fullWidth;
+    this.layout.toggle();
     this.changeDetector.markForCheck();
-    if (this.fullWidth) {
-      requestAnimationFrame(() => this.changeDetector.markForCheck());
-    }
+    requestAnimationFrame(() => this.changeDetector.markForCheck());
+  }
+
+  protected layoutLabel(): string {
+    return this.layout.label();
   }
 
   protected boardCellWidth(): number {
-    const base = this.fullWidth ? this.fittedCellWidth() : 33;
+    const base = this.layout.cellWidth(this.visibleColumns().length, this.help.on());
     return this.isMapZoomed() ? base * 1.5 : base;
   }
 
@@ -2331,13 +2477,9 @@ export class App {
 
   @HostListener('window:resize')
   protected onWindowResize(): void {
-    if (!this.userChoseWidth) {
-      this.fitWidthIfNeeded();
-    }
-    if (this.fullWidth) {
-      this.changeDetector.markForCheck();
-      requestAnimationFrame(() => this.changeDetector.markForCheck());
-    }
+    this.layout.syncToWindow();
+    this.changeDetector.markForCheck();
+    requestAnimationFrame(() => this.changeDetector.markForCheck());
   }
 
   protected helpView(): OrderHelpView | null {
@@ -2931,7 +3073,92 @@ export class App {
   }
 
   protected cellShadow(cell: MapCell): string {
-    return [this.specialBorderShadow(cell), this.selectionOverlay(cell)].filter(Boolean).join(', ');
+    return [this.specialBorderShadow(cell), this.selectionOverlay(cell)]
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  protected isCommanderCell(x: number, y: number): boolean {
+    const unitId = this.commanderUnitId();
+    if (unitId === null) {
+      return false;
+    }
+    const placed = this.placements.get(unitId);
+    return !!placed && placed.x === x && placed.y === y;
+  }
+
+  protected commanderInfluenceFillVisible(x: number, y: number): boolean {
+    return this.commanderInfluenceFillOn() && this.inSelectedCommanderInfluence(x, y);
+  }
+
+  protected commanderInfluenceBoundary(): string {
+    if (!this.commanderInfluenceBoundaryOn()) {
+      return '';
+    }
+    const metrics = this.rangeMetrics();
+    if (!metrics) {
+      return '';
+    }
+    return outlineSquares(this.commanderInfluenceSquares(), metrics);
+  }
+
+  private commanderInfluenceActive(): boolean {
+    if (!this.cmdOn) {
+      return false;
+    }
+    const unitId = this.commanderUnitId();
+    const comc = this.parsedTurn?.commanderComc ?? null;
+    return (
+      unitId !== null &&
+      comc !== null &&
+      this.highlightedFederationKind === 'own' &&
+      this.highlightedFederationId === unitId &&
+      !!this.selectedArmySide &&
+      this.placements.has(unitId)
+    );
+  }
+
+  private commanderInfluenceFillOn(): boolean {
+    return this.commanderInfluenceActive() && (this.fedsHidden || this.placements.size === 0);
+  }
+
+  private commanderInfluenceBoundaryOn(): boolean {
+    return this.commanderInfluenceActive() && !this.fedsHidden && this.placements.size > 0;
+  }
+
+  private inSelectedCommanderInfluence(x: number, y: number): boolean {
+    const unitId = this.commanderUnitId();
+    const comc = this.parsedTurn?.commanderComc ?? null;
+    const origin = unitId === null ? undefined : this.placements.get(unitId);
+    if (!origin || comc === null || !this.selectedArmySide) {
+      return false;
+    }
+    return inCommanderInfluence(origin, x, y, commanderInfluenceReach(comc), this.selectedArmySide);
+  }
+
+  private commanderInfluenceSquares(): Set<string> {
+    const covered = new Set<string>();
+    for (let y = 1; y <= this.mapHeight; y += 1) {
+      for (let x = 1; x <= this.mapWidth; x += 1) {
+        if (this.inSelectedCommanderInfluence(x, y)) {
+          covered.add(`${x},${y}`);
+        }
+      }
+    }
+    return covered;
+  }
+
+  private commanderUnitId(): number | null {
+    const fedNo = this.header?.generalFederation ?? null;
+    if (fedNo === null || !Number.isFinite(fedNo)) {
+      return null;
+    }
+    for (const [unitId, sheetNo] of this.sheetFedNo) {
+      if (sheetNo === fedNo && this.placements.has(unitId)) {
+        return unitId;
+      }
+    }
+    return null;
   }
 
   protected selectionOverlay(cell: MapCell): string {
@@ -3027,6 +3254,132 @@ export class App {
 
   protected toggleTips(): void {
     this.tipsOn = !this.tipsOn;
+  }
+
+  protected toggleErrors(): void {
+    this.errorsOn = !this.errorsOn;
+    if (this.errorsOn) {
+      this.tipsOn = false;
+    }
+    this.changeDetector.markForCheck();
+  }
+
+  protected federationHasSaveError(unitId: number, kind: 'own' | 'enemy' = 'own'): boolean {
+    return this.errorsOn && kind === 'own' && this.unitSaveErrors(unitId).length > 0;
+  }
+
+  protected tipVisible(): boolean {
+    if (!this.hoveredFed) {
+      return false;
+    }
+    if (this.tipsOn) {
+      return true;
+    }
+    return this.errorsOn && this.hoveredFed.kind === 'own' && this.unitSaveErrors(this.hoveredFed.unit.id).length > 0;
+  }
+
+  private showSaveErrors(): void {
+    this.errorsOn = true;
+    this.tipsOn = false;
+  }
+
+  private unitSaveErrors(unitId: number): string[] {
+    return this.saveErrorsByUnit().get(unitId) ?? [];
+  }
+
+  private saveErrorsByUnit(): Map<number, string[]> {
+    const errors = new Map<number, string[]>();
+    const add = (unitId: number | null, message: string): void => {
+      if (unitId === null) {
+        return;
+      }
+      const list = errors.get(unitId) ?? [];
+      list.push(message);
+      errors.set(unitId, list);
+    };
+    if (!this.selectedArmy) {
+      return errors;
+    }
+    for (const item of orderWarningItems(this.selectedArmy.units.flatMap((unit) => {
+      const rule = this.rules.getBattalionRuleByShortName(this.selectedArmy?.name, unit.troopCode);
+      if (!rule) {
+        return [];
+      }
+      const row = this.orderRowFor(unit.id);
+      return [{
+        id: unit.id,
+        troopCode: unit.troopCode,
+        typeName: rule.typeName,
+        pioneer: unit.troopCode.trim().toLowerCase() === 'pi',
+        allowedFormations: rule.formations,
+        order: row?.primary.order ?? null,
+        altOrder: row?.alternative.order ?? null,
+        formation: row?.primary.formation ?? 1,
+        altFormation: row?.alternative.formation ?? null,
+      }];
+    }))) {
+      add(item.unitId, item.message);
+    }
+    const commanderFed = this.header?.generalFederation ?? null;
+    if (commanderFed === null || !Number.isFinite(commanderFed)) {
+      const commanderId = this.commanderUnitId();
+      if (commanderId !== null) {
+        add(commanderId, 'The commander is not deployed.');
+      }
+    } else if (this.commanderUnitId() === null) {
+      add(this.unitIdForSheetFedNo(commanderFed), `Commander federation ${commanderFed} is not deployed.`);
+    }
+    if (this.header) {
+      this.ensureSheetNumbersForPlaced();
+      const exported = this.sheetExportMaps();
+      const rows: Array<SimSheetValidationRow & { federation: number }> = [];
+      exported.orders.forEach((orderRow, federation) => {
+        const placement = exported.placements.get(federation);
+        rows.push({
+          federation,
+          battalionGroup: this.sheetCellText(orderRow.battalionGroup),
+          startX: this.sheetCellText(placement?.x ?? orderRow.start.x),
+          startY: this.sheetCellText(placement?.y ?? orderRow.start.y),
+          startAttack: this.sheetCellText(orderRow.primary.startAttack),
+          order: this.sheetCellText(orderRow.primary.order),
+          additionalOrder: this.sheetCellText(orderRow.primary.additionalOrder),
+          formation: this.sheetCellText(orderRow.primary.formation),
+          dest1X: this.sheetCellText(orderRow.primary.destination1.x),
+          dest1Y: this.sheetCellText(orderRow.primary.destination1.y),
+          dest2X: this.sheetCellText(orderRow.primary.destination2.x),
+          dest2Y: this.sheetCellText(orderRow.primary.destination2.y),
+          altCondition: this.sheetCellText(orderRow.alternative.condition),
+          altOrder: this.sheetCellText(orderRow.alternative.order),
+          altAdditional: this.sheetCellText(orderRow.alternative.additionalOrder),
+          altFormation: this.sheetCellText(orderRow.alternative.formation),
+          altDest1X: this.sheetCellText(orderRow.alternative.destination1.x),
+          altDest1Y: this.sheetCellText(orderRow.alternative.destination1.y),
+          altDest2X: this.sheetCellText(orderRow.alternative.destination2.x),
+          altDest2Y: this.sheetCellText(orderRow.alternative.destination2.y),
+        });
+      });
+      for (const item of simSheetSaveProblemItems(rows, this.header.army === 'Army B' ? 'Army B' : 'Army A')) {
+        add(this.unitIdForSheetFedNo(item.federation), item.message);
+        if (item.relatedFederation !== undefined) {
+          add(this.unitIdForSheetFedNo(item.relatedFederation), item.message);
+        }
+      }
+    }
+    return errors;
+  }
+
+  private unitIdForSheetFedNo(fedNo: number): number | null {
+    for (const [unitId, sheetNo] of this.sheetFedNo) {
+      if (sheetNo === fedNo) {
+        return unitId;
+      }
+    }
+    return null;
+  }
+
+  protected toggleCmd(): void {
+    this.cmdOn = !this.cmdOn;
+    this.changeDetector.markForCheck();
   }
 
   protected canUndoOrders(): boolean {
@@ -3129,6 +3482,14 @@ export class App {
     }
     rows.push({ label: 'Headcount', value: hover.unit.men == null ? '—' : String(hover.unit.men) });
     rows.push({ label: 'Morale', value: hover.unit.morale == null ? '—' : String(hover.unit.morale) });
+    if (this.errorsOn && hover.kind === 'own') {
+      this.unitSaveErrors(hover.unit.id).forEach((message, index) => {
+        rows.push({ label: index === 0 ? 'Error' : '', value: message });
+      });
+    }
+    if (!this.tipsOn) {
+      return rows.filter((row) => row.label === 'Error' || row.label === '');
+    }
     return rows;
   }
 
@@ -3475,25 +3836,6 @@ export class App {
 
   protected isMapZoomed(): boolean {
     return this.mapZoomed && !!this.selectedArmySide;
-  }
-
-  private fittedCellWidth(): number {
-    const cols = this.visibleColumns().length || 45;
-    const shell = document.querySelector('.app-shell') as HTMLElement | null;
-    let width = document.documentElement.clientWidth;
-    if (shell) {
-      const style = getComputedStyle(shell);
-      width = shell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    }
-    return Math.max(16, (width - 22 - 22 - 2) / cols);
-  }
-
-  private fitWidthIfNeeded(): void {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    const usualBoard = 24 + 22 + 22 + 33 * 45 + 2;
-    this.fullWidth = window.innerWidth < usualBoard;
   }
 
   protected visibleColumns(): number[] {
@@ -4337,7 +4679,6 @@ export class App {
     const row = this.orderRowFor(unitId);
     return {
       sourceId: unitId,
-      battalionGroup: row?.battalionGroup ?? null,
       startAttack: row?.primary.startAttack ?? null,
       order: row?.primary.order ?? null,
       additionalOrder: row?.primary.additionalOrder ?? null,
@@ -4389,7 +4730,6 @@ export class App {
     if (!unit) {
       return;
     }
-    this.writeField(unitId, 'battalionGroup', clipboard.battalionGroup, false);
     this.writeField(unitId, 'startAttack', clipboard.startAttack, false);
     this.pasteOrderPair(unit, unitId, 'order', 'additionalOrder', clipboard.order, clipboard.additionalOrder);
     this.writeChoiceField(unit, unitId, 'formation', clipboard.formation);
@@ -5178,6 +5518,7 @@ export class App {
     this.placements = new Map<number, Coordinate>();
     this.sheetFedNo = new Map<number, number>();
     let skipped = 0;
+    const skipReasons: string[] = [];
     const orderBySheetNo = new Map(setup.federationOrders.map((orderRow) => [orderRow.federation, orderRow]));
 
     for (const placement of setup.placements) {
@@ -5189,6 +5530,9 @@ export class App {
       const fedNoFree = placement.id >= 1 && placement.id <= 110 && !usedFedNos.has(placement.id);
       if (unitId === null || !onMap || occupied.has(key) || !fedNoFree || this.placements.has(unitId)) {
         skipped += 1;
+        if (skipReasons.length < 4) {
+          skipReasons.push(this.simSkipReason(placement.id, unitId, onMap, occupied.has(key), fedNoFree));
+        }
         continue;
       }
       this.placements.set(unitId, { x: placement.x, y: placement.y });
@@ -5218,8 +5562,31 @@ export class App {
     this.rebuildOccupancyMaps();
     this.autoSaveDraft();
     const skippedText = skipped > 0 ? ` ${skipped} rows were skipped.` : '';
+    const reasonText = skipReasons.length ? ` ${skipReasons.join(' ')}` : '';
     const armyLabel = this.header.army === 'Army B' ? 'Army B' : 'Army A';
-    this.statusMessage = `Loaded ${this.placements.size} federations for ${armyLabel} from ${fileName}.${skippedText}`;
+    this.statusMessage = `Loaded ${this.placements.size} federations for ${armyLabel} from ${fileName}.${skippedText}${reasonText}`;
+  }
+
+  private simSkipReason(
+    sheetNo: number,
+    unitId: number | null,
+    onMap: boolean,
+    occupied: boolean,
+    fedNoFree: boolean,
+  ): string {
+    if (unitId === null) {
+      return `Fed ${sheetNo} has no matching federation.`;
+    }
+    if (!onMap) {
+      return `Fed ${sheetNo} is off the map.`;
+    }
+    if (!fedNoFree) {
+      return `Fed ${sheetNo} is reused.`;
+    }
+    if (occupied) {
+      return `Fed ${sheetNo} uses a square that is already filled.`;
+    }
+    return `Fed ${sheetNo} maps to federation ${unitId}, which is already placed.`;
   }
 
   protected askClearAll(): void {

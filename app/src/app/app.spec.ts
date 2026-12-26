@@ -79,15 +79,22 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
       onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
       selectChipMode(mode: 'formation' | 'order'): void;
       onPaletteUnitClick(event: MouseEvent, unitId: number): void;
       commitSelectedModeValue(mode: 'formation', event: Event): void;
       downloadSimSheet(): Promise<void>;
+      hoverFed(unit: { id: number; troopCode: string }, kind: 'own' | 'enemy', event: MouseEvent): void;
+      selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
+      sheetView: 'header' | 'deploy';
       orderWarning: string[] | null;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([body], '124D0113.txt', { type: 'text/plain' });
     await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    app.sheetView = 'deploy';
+    fixture.detectChanges();
     const click = new MouseEvent('click');
     app.selectChipMode('formation');
     app.onPaletteUnitClick(click, 9);
@@ -99,6 +106,88 @@ describe('App', () => {
     const text = fixture.nativeElement.textContent as string;
     expect(text).toContain('cannot use skirmish');
     expect(text).toContain('Save anyway');
+
+    const err = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Err',
+    ) as HTMLButtonElement;
+    const cmd = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'CMD',
+    ) as HTMLButtonElement;
+    const tips = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
+    ) as HTMLButtonElement;
+    expect(err).toBeTruthy();
+    expect(cmd.nextElementSibling?.nextElementSibling?.nextElementSibling?.nextElementSibling).toBe(err);
+    expect(err.getAttribute('aria-pressed')).toBe('true');
+    expect(tips.getAttribute('aria-pressed')).toBe('false');
+    expect(fixture.nativeElement.querySelector('.unit-card.own.save-error')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.unit-card.own.save-error .save-error-mark')).toBeTruthy();
+
+    const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
+    app.hoverFed(unit, 'own', new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.unit-tip')?.textContent).toContain('cannot use skirmish');
+  });
+
+  it('marks the deployed commander, shows influence, and warns if the commander is not deployed', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      downloadSimSheet(): Promise<void>;
+      header: { generalFederation: number | null } | null;
+      orderWarning: string[] | null;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+    await app.downloadSimSheet();
+    fixture.detectChanges();
+    expect(app.orderWarning?.join(' ')).toContain('commander is not deployed');
+
+    const click = new MouseEvent('click');
+    app.onPaletteUnitClick(click, 9);
+    app.onCellClick(click, 11, 1);
+    if (app.header) {
+      app.header.generalFederation = 1;
+    }
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.commander-stars')).toBeTruthy();
+
+    const chip = fixture.nativeElement.querySelector('.unit-card.own[data-unit-id="9"]') as HTMLElement;
+    chip.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.commander-stars')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.commander-influence-boundary')).toBeTruthy();
+    expect(fixture.nativeElement.querySelectorAll('.commander-influence').length).toBe(0);
+
+    const cmd = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'CMD',
+    ) as HTMLButtonElement;
+    expect(cmd).toBeTruthy();
+    expect(cmd.getAttribute('aria-pressed')).toBe('true');
+    const tips = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
+    ) as HTMLButtonElement;
+    expect(tips.nextElementSibling).toBe(cmd);
+    cmd.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.commander-influence-boundary')).toBeNull();
+    cmd.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.commander-influence-boundary')).toBeTruthy();
+
+    const hide = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Hide',
+    ) as HTMLButtonElement;
+    hide.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.commander-influence').length).toBeGreaterThan(0);
+    expect(fixture.nativeElement.querySelector('.commander-influence-boundary')).toBeNull();
   });
 
   it('edits a start-attack value and paints it onto empty federations', async () => {
@@ -325,7 +414,7 @@ describe('App', () => {
       20,
     );
     expect(app.federationOrders.get(1)?.primary.destination1).toEqual({ x: 2, y: 20 });
-    expect(app.highlightedFederationId).toBe(1);
+    expect(app.highlightedFederationId).toBeNull();
     app.onPaletteUnitClick(click, 1);
     const d1x = zone.minX + 4;
     const d1y = zone.minY + 2;
@@ -336,7 +425,7 @@ describe('App', () => {
     );
     expect(app.federationOrders.get(1)?.primary.destination1).toEqual({ x: d1x, y: d1y });
     expect(app.cellChips(d1x, d1y).some((chip) => chip.unit.id === 1)).toBe(true);
-    expect(app.highlightedFederationId).toBe(1);
+    expect(app.highlightedFederationId).toBeNull();
     const nextX = zone.minX + 5;
     const nextY = zone.minY + 3;
     app.onCellDrop(
@@ -345,7 +434,7 @@ describe('App', () => {
       nextY,
     );
     expect(app.federationOrders.get(2)?.primary.destination1).toEqual({ x: nextX, y: nextY });
-    expect(app.highlightedFederationId).toBe(2);
+    expect(app.highlightedFederationId).toBeNull();
   });
 
   it('still places federations by drag or click while a destination mode is selected', async () => {
@@ -438,6 +527,8 @@ describe('App', () => {
       setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
       selectedArmySide: 'A' | 'B';
       selectedArmy: { units: Array<{ id: number }> } | null;
+      highlightedFederationId: number | null;
+      isLastPlaced(unitId: number): boolean;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([body], '124D0113.txt', { type: 'text/plain' });
@@ -457,12 +548,16 @@ describe('App', () => {
       zone.minY,
     );
     expect(app.placements.get(6)).toEqual({ x: zone.minX + 3, y: zone.minY });
+    expect(app.highlightedFederationId).toBeNull();
+    expect(app.isLastPlaced(6)).toBe(false);
     app.onCellDrop(
       { preventDefault() {}, dataTransfer: { getData: () => '8' } },
       zone.minX + 1,
       zone.minY,
     );
     expect(app.placements.get(8)).toEqual({ x: zone.minX + 1, y: zone.minY });
+    expect(app.isLastPlaced(8)).toBe(true);
+    expect(app.highlightedFederationId).toBe(8);
 
     app.selectChipMode('destination1');
     app.onCellDrop(
@@ -555,7 +650,8 @@ describe('App', () => {
     expect(app.placements.get(1)).toEqual({ x: zone.minX, y: zone.minY + 2 });
     expect(app.placements.get(2)).toEqual({ x: zone.minX + 1, y: zone.minY + 2 });
     expect(app.placements.get(3)).toEqual({ x: zone.minX + 2, y: zone.minY });
-    expect(app.inMapFederationGroup(1, 'own')).toBe(true);
+    expect(app.inMapFederationGroup(1, 'own')).toBe(false);
+    expect(app.inMapFederationGroup(2, 'own')).toBe(false);
     expect(app.statusMessage).toBe('Moved 2 federations.');
 
     app.undoLastOrderChange();
@@ -563,7 +659,7 @@ describe('App', () => {
     expect(app.placements.get(2)).toEqual({ x: zone.minX + 1, y: zone.minY });
 
     app.onChipClick(click, 1, 'own');
-    app.onCellClick(shift, zone.minX + 1, zone.minY);
+    app.onChipClick(new MouseEvent('click', { ctrlKey: true }), 2, 'own');
     app.onCellDrop(
       { preventDefault() {}, dataTransfer: { getData: () => '1' } },
       zone.minX,
@@ -572,6 +668,8 @@ describe('App', () => {
     expect(app.warningMessage).toContain('outside setup area');
     expect(app.placements.get(1)).toEqual({ x: zone.minX, y: zone.minY });
     expect(app.placements.get(2)).toEqual({ x: zone.minX + 1, y: zone.minY });
+    expect(app.inMapFederationGroup(1, 'own')).toBe(true);
+    expect(app.inMapFederationGroup(2, 'own')).toBe(true);
 
     app.selectChipMode('destination1');
     app.onCellDrop(
@@ -583,6 +681,8 @@ describe('App', () => {
     expect(app.federationOrders.get(2)?.primary.destination1).toEqual({ x: zone.minX + 4, y: zone.minY + 1 });
     expect(app.federationOrders.get(3)?.primary.destination1).toEqual({ x: null, y: null });
     expect(app.placements.get(1)).toEqual({ x: zone.minX, y: zone.minY });
+    expect(app.inMapFederationGroup(1, 'own')).toBe(false);
+    expect(app.inMapFederationGroup(2, 'own')).toBe(false);
     expect(app.statusMessage).toBe('Set Destination 1 for 2 federations.');
   });
 
@@ -1805,6 +1905,11 @@ describe('App', () => {
     expect(setupSwitch).toBeTruthy();
     expect(replayFixture.nativeElement.textContent).toContain('124 D Jan 1813');
     expect(replayFixture.nativeElement.textContent).not.toContain('124D0113.txt');
+    const replayLayout = [...replayFixture.nativeElement.querySelectorAll('button')].find((button) => {
+      const label = (button as HTMLButtonElement).textContent?.trim();
+      return label === 'Laptop' || label === 'Wide';
+    }) as HTMLButtonElement;
+    expect(replayLayout).toBeTruthy();
     replayFixture.detectChanges();
     const tips = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
@@ -2067,16 +2172,18 @@ describe('App', () => {
     expect(labels).not.toContain('Sh');
     expect(labels).toContain('RG');
     expect(labels).toContain('Tips');
+    expect(labels).toContain('CMD');
+    expect(labels).toContain('Err');
     expect(labels).not.toContain('Fd Range');
     expect(labels).not.toContain('March');
     expect(labels).toContain('Help');
     expect(labels).toContain('Zoom');
-    expect(labels.some((label) => label === '100% Wd' || label === '50% Wd')).toBe(true);
+    expect(labels.some((label) => label === 'Laptop' || label === 'Wide')).toBe(true);
     expect(labels).toContain('Clear All');
     expect(labels).not.toContain('Set-up');
     const title = fixture.nativeElement.querySelector('.map-title') as HTMLElement;
     expect(title.querySelector('h2')?.textContent).toContain('The Battle field');
-    expect(['100% Wd', '50% Wd']).toContain(title.querySelector('.map-title-action')?.textContent?.trim());
+    expect(['Laptop', 'Wide']).toContain(title.querySelector('.map-title-action')?.textContent?.trim());
     expect(fixture.nativeElement.querySelector('.header-actions')?.textContent).toContain('Clear All');
     expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).not.toContain('Clear All');
 
@@ -2138,23 +2245,23 @@ describe('App', () => {
 
     const widthToggle = [...fixture.nativeElement.querySelectorAll('button')].find((button) => {
       const label = (button as HTMLButtonElement).textContent?.trim();
-      return label === '100% Wd' || label === '50% Wd';
+      return label === 'Laptop' || label === 'Wide';
     }) as HTMLButtonElement;
-    if (widthToggle.textContent?.trim() === '50% Wd') {
+    if (widthToggle.textContent?.trim() === 'Laptop') {
       widthToggle.click();
       fixture.detectChanges();
     }
-    expect(widthToggle.textContent?.trim()).toBe('100% Wd');
+    expect(widthToggle.textContent?.trim()).toBe('Wide');
     widthToggle.click();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.app-shell.full-width')).toBeTruthy();
-    expect(widthToggle.textContent?.trim()).toBe('50% Wd');
+    expect(widthToggle.textContent?.trim()).toBe('Laptop');
     const shell = fixture.nativeElement.querySelector('.app-shell') as HTMLElement;
     expect(shell.style.getPropertyValue('--cell-h')).toBe('22px');
+    expect(localStorage.getItem('ausim.board-layout')).toBe('laptop');
     widthToggle.click();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.app-shell.full-width')).toBeNull();
-    expect(widthToggle.textContent?.trim()).toBe('100% Wd');
+    expect(widthToggle.textContent?.trim()).toBe('Wide');
+    expect(localStorage.getItem('ausim.board-layout')).toBe('wide');
   });
 
   it('shows order help for the clicked federation only while Help is on', async () => {
@@ -2478,6 +2585,7 @@ describe('App', () => {
         destination2: { x: null, y: null },
       },
     };
+    target.battalionGroup = 9;
     target.start = { x: zone.minX + 1, y: zone.minY };
     target.primary.destination1 = { x: 21, y: 9 };
     target.primary.destination2 = { x: 22, y: 10 };
@@ -2492,6 +2600,7 @@ describe('App', () => {
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }));
     app.onChipClick(new MouseEvent('click'), 9, 'own');
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true }));
+    expect(app.federationOrders.get(9)?.battalionGroup).toBe(9);
     expect(app.federationOrders.get(9)?.primary.startAttack).toBe(3);
     expect(app.federationOrders.get(9)?.primary.order).toBe(11);
     expect(app.federationOrders.get(9)?.primary.additionalOrder).toBe(0);
@@ -2553,6 +2662,8 @@ describe('App', () => {
     app.onChipClick(new MouseEvent('click', { ctrlKey: true }), 9, 'own');
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }));
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'v', ctrlKey: true }));
+    expect(app.federationOrders.get(7)?.battalionGroup).not.toBe(8);
+    expect(app.federationOrders.get(9)?.battalionGroup).not.toBe(8);
     expect(app.federationOrders.get(7)?.primary.order).toBe(11);
     expect(app.federationOrders.get(9)?.primary.order).toBe(11);
   });

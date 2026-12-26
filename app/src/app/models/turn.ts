@@ -85,4 +85,5 @@ export interface ParsedTurn {
   deploymentAreaB: string | null;
   battleBrief: BattleBrief;
   armies: ArmyData[];
+  commanderComc: number | null;
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { collectionFolderName, collectionSimFileName, collectionTurnFileName, expectedResultsCode, expectedSetupCode, nextTurnShortCode, previousTurnShortCode, turnArchiveFolder, turnArchiveName, turnDisplayLabel, turnKindSuffix, turnNationGame, turnShortCode, turnShortCodeFromName } from './turn-archive-name';
+import { collectionFileSuffix, collectionFolderFromTurnName, collectionFolderName, collectionSimFileName, collectionTurnFileName, expectedResultsCode, expectedSetupCode, nextTurnShortCode, previousTurnShortCode, simSheetNameMatches, turnArchiveFolder, turnArchiveName, turnDisplayLabel, turnFileMatchesCode, turnKindSuffix, turnNationGame, turnShortCode, turnShortCodeFromName } from './turn-archive-name';
 
 describe('turnArchiveName', () => {
   it('names a setup from the game, state letter, month, and sim', () => {
@@ -33,6 +33,13 @@ describe('turnArchiveName', () => {
     expect(turnShortCodeFromName('124D0213_RS.txt')).toBe('124D0213');
     expect(expectedResultsCode('124D0113_S.txt', text)).toBe('124D0213');
     expect(expectedSetupCode('124D0213_R.txt', text)).toBe('124D0113');
+    expect(turnFileMatchesCode('348B0909_348B-September 1809_RS.txt', '348B0909')).toBe(true);
+    expect(turnFileMatchesCode('348B0809_S.txt', '348B0909')).toBe(false);
+    expect(collectionFileSuffix('348B0909_348B-September 1809_RS.txt')).toBe('RS');
+    expect(simSheetNameMatches('SIM Sheet v0.6-Conf. of the Rhine Sim 87_RS.xlsx', 'Conf. of the Rhine', 87)).toBe(true);
+    expect(simSheetNameMatches('SIM Sheet v0.6-Conf. of the Rhine Sim 87_RS_1.xlsx', 'Conf. of the Rhine', 87)).toBe(true);
+    expect(simSheetNameMatches('348B0909_Sim87_RS.xlsx', 'Conf. of the Rhine', 87)).toBe(true);
+    expect(simSheetNameMatches('136F0109_Sim19_S.xlsx', 'France', 19)).toBe(true);
   });
 
   it('names collection folders and files from the turn text', () => {
@@ -42,6 +49,10 @@ describe('turnArchiveName', () => {
     expect(collectionTurnFileName('124D0113.txt', text)).toBe('124D0113_S.txt');
     expect(collectionTurnFileName('Practice sim set up.txt', text)).toBe('124D0113_Practice sim set up_S.txt');
     expect(collectionSimFileName('Denmark', 196, 'RS')).toBe('SIM Sheet v0.6-Denmark Sim 196_RS.xlsx');
+    expect(collectionSimFileName('Denmark', 196, 'RS', 1)).toBe('SIM Sheet v0.6-Denmark Sim 196_RS_1.xlsx');
+    expect(collectionSimFileName('France', 19, 'S', undefined, '136F0109')).toBe('136F0109_Sim19_S.xlsx');
+    expect(collectionSimFileName('France', 19, 'S', 1, '136F0109')).toBe('136F0109_Sim19_S_1.xlsx');
+    expect(collectionFolderName('Game: AU-101\nMonth: June 1809\n', '101F0609_Practice sim set up_S.txt')).toBe('101_F');
   });
 
   it('shows game, state letter, month, and year instead of the file name', () => {

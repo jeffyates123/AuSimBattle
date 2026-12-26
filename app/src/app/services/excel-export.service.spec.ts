@@ -40,6 +40,45 @@ describe('ExcelExportService.readSetup', () => {
     ).toBe('SIM Sheet v0.6-Denmark Sim 201_2.xlsx');
   });
 
+  it('matches a collection SIM sheet that ends with the setup or replay suffix', async () => {
+    const header = {
+      state: 'Conf. of the Rhine',
+      accountId: null,
+      gameId: 'AU-348',
+      playerName: null,
+      simulationNumber: 87,
+      processDate: null,
+      generalFederation: null,
+      validationStatus: null,
+      army: null,
+    } as const;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/collection/index') || url.includes('collection/index.json')) {
+        return new Response(JSON.stringify({ folders: { '348_B': { sheets: ['SIM Sheet v0.6-Conf. of the Rhine Sim 87_RS.xlsx', '348B0909_Sim87_RS.xlsx'] } } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('Sim 87_RS.xlsx') || url.includes('Sim%2087_RS.xlsx')) {
+        return new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), { status: 200 });
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    try {
+      await expect(service.matchingFileNames(header, '348_B')).resolves.toEqual([
+        'SIM Sheet v0.6-Conf. of the Rhine Sim 87_RS.xlsx',
+        '348B0909_Sim87_RS.xlsx',
+      ]);
+      await expect(service.readWorkbook('SIM Sheet v0.6-Conf. of the Rhine Sim 87_RS.xlsx', '348_B')).resolves.toEqual(
+        new Uint8Array([0x50, 0x4b, 0x03, 0x04]).buffer,
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('ignores a browser-only copy when the file is not on disk', async () => {
     const header = {
       state: 'Denmark',
@@ -243,6 +282,14 @@ describe('ExcelExportService.readSetup', () => {
     expect(filledSheet).toContain('<c r="C3" s="53" t="inlineStr">');
     expect(filledSheet).toContain('<c r="D13" s="37"><v>11</v></c>');
     expect(filledSheet).toMatch(/<c r="D68" s="\d+"><v>20<\/v><\/c>/);
+    expect(filledSheet).toContain('<c r="X13" s="61" t="str">');
+    expect(filledSheet).toMatch(/<c r="X13"[^>]*>[\s\S]*?<v>Valid<\/v><\/c>/);
+    expect(filledSheet).toMatch(/<c r="AA13"[^>]*>[\s\S]*?<v>Valid<\/v><\/c>/);
+    expect(filledSheet).toMatch(/<c r="AC13"[^>]*>[\s\S]*?<v>Valid<\/v><\/c>/);
+    expect(filledSheet).toMatch(/<c r="AD13"[^>]*>[\s\S]*?<v>Valid<\/v><\/c>/);
+    expect(filledSheet).toMatch(/<c r="X14"[^>]*>[\s\S]*?<v\/><\/c>/);
+    const filledWorkbook = await filledZip.file('xl/workbook.xml')?.async('string');
+    expect(filledWorkbook).toContain('fullCalcOnLoad="1"');
     const filledTable = await filledZip.file('xl/tables/table1.xml')?.async('string');
     const templateTable = await JSZip.loadAsync(template).then((zip) => zip.file('xl/tables/table1.xml')?.async('string'));
     expect(filledTable).toBe(templateTable);

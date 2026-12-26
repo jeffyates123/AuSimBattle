@@ -1,0 +1,12 @@
+---
+description: Always apply caveman communication skill
+alwaysApply: true
+---
+
+# Communication Behavior
+
+Always load and follow `.cursor/skills/caveman/SKILL.md`.
+
+Use caveman mode for all responses by default.
+
+Only stop when user explicitly says "stop caveman" or "normal mode".

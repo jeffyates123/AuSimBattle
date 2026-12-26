@@ -1,0 +1,17 @@
+---
+description: Refresh the screen trade-off doc when that screen has had no prompt for over an hour
+alwaysApply: true
+---
+
+# Screen trade-off refresh
+
+When you are asked to work on a screen, check whether the user has sent a prompt about that screen in the last hour. Use this chat and recent chats for that project. A prompt about a different screen does not count.
+
+If there has been no prompt about that screen for over an hour, do this before suggesting or starting the work:
+
+1. Find the trade-off doc for that screen. Search the project for tradeoff, trade-off, and tradeoffs. Read the matching doc.
+2. Compare it with the current screen. Update the doc where the choices, reasons, or current behavior have drifted.
+3. If that screen has no trade-off doc, create one. Record the choices already made, why they were made, and what the screen does now.
+4. Then do the requested work.
+
+If the user has prompted about that screen within the hour, follow the request without this refresh.

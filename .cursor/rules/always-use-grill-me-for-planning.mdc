@@ -1,0 +1,13 @@
+---
+description: Always apply grill-me skill for planning tasks
+alwaysApply: true
+---
+
+# Planning Behavior
+
+When user asks for a plan, design review, architecture options, or any planning-style work:
+
+1. Immediately load and follow `.cursor/skills/grill-me/SKILL.md`.
+2. Ask one question at a time and resolve decision branches sequentially.
+3. If a question is answerable from the codebase, inspect code first instead of asking.
+4. Continue this interview style until shared understanding is reached.

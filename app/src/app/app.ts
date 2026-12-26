@@ -145,8 +145,17 @@ export class App {
   }
   protected statusMessage = '';
   protected warningMessage: string | null = null;
-  protected sheetView: 'header' | 'deploy' = 'header';
+  protected sheetView: 'header' | 'deploy' | 'plan' = 'header';
   protected sheetPanelOpen = true;
+  protected settingsMenuOpen = false;
+  protected viewMenuOpen = false;
+  protected showHeightNumbers = false;
+  private readonly heightNumbersStorageKey = 'ausim.show-height-numbers';
+  private inspectedSquare: { x: number; y: number } | null = null;
+  private laptopRowHeight = 21;
+  private laptopRowFitQueued = false;
+  private lastOpenSheetView: 'header' | 'deploy' = 'header';
+  private readonly sheetPanelStorageKey = 'ausim.sheet-panel';
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
   protected rangeOn = false;
   protected tipsOn = true;
@@ -322,6 +331,11 @@ export class App {
     }
     this.orderCodes.add(0);
     this.layout.syncToWindow();
+    this.sheetPanelOpen = this.readSheetPanelOpen();
+    this.showHeightNumbers = this.readShowHeightNumbers();
+    if (!this.sheetPanelOpen) {
+      this.sheetView = 'plan';
+    }
     orders.additionalOrders.troopTypeFilters.forEach((item) => this.additionalOrderCodes.add(item.code));
     orders.additionalOrders.strategicPointSequence.forEach((item) => this.additionalOrderCodes.add(item.code));
     const rounds = orders.alternativeConditions.roundStartRange;
@@ -417,6 +431,10 @@ export class App {
 
   protected replayTurnLabel(): string {
     return turnDisplayLabel(this.replayHandoff.resultsFileName, this.replayHandoff.resultsText ?? '');
+  }
+
+  protected setupTurnLabel(): string {
+    return turnDisplayLabel(this.replayHandoff.setupFileName, this.replayHandoff.setupText ?? this.loadedTurnText ?? '');
   }
 
   protected async openReplay(): Promise<void> {
@@ -1503,6 +1521,7 @@ export class App {
     }
     if (!this.cellHasFederation(x, y) && this.hasMapFederationSelection() && !this.armedUnitNeedsPlacement()) {
       this.clearAllFederationSelection();
+      this.inspectEmptySquare(x, y);
       return;
     }
     if (this.selectedMapFederations.length) {
@@ -1553,9 +1572,11 @@ export class App {
     }
     if (!this.coordinateMoveEnabled() && !this.armedUnitNeedsPlacement()) {
       this.clearMapFederationSelection();
+      this.inspectEmptySquare(x, y);
       return;
     }
     if (this.highlightedFederationId === null) {
+      this.inspectEmptySquare(x, y);
       return;
     }
     this.armedClickAt = performance.now();
@@ -1613,6 +1634,20 @@ export class App {
 
   @HostListener('document:click', ['$event'])
   protected cancelEntrenchmentOnClickElsewhere(event: MouseEvent): void {
+    if (this.settingsMenuOpen) {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.header-actions')) {
+        this.settingsMenuOpen = false;
+        this.changeDetector.markForCheck();
+      }
+    }
+    if (this.viewMenuOpen) {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest('.view-switch')) {
+        this.viewMenuOpen = false;
+        this.changeDetector.markForCheck();
+      }
+    }
     if (!this.awaitingEntrenchment) {
       this.clearMapSelectionOnOutsideClick(event);
       return;
@@ -2448,6 +2483,7 @@ export class App {
   private selectFederation(unitId: number, kind: 'own' | 'enemy'): void {
     this.highlightedFederationId = unitId;
     this.highlightedFederationKind = kind;
+    this.inspectedSquare = null;
     this.changeDetector.markForCheck();
   }
 
@@ -2455,27 +2491,155 @@ export class App {
     this.help.toggle();
     this.changeDetector.markForCheck();
     requestAnimationFrame(() => this.changeDetector.markForCheck());
+    this.queueLaptopRowFit();
+  }
+
+  protected toggleSettingsMenu(event?: Event): void {
+    event?.stopPropagation();
+    this.viewMenuOpen = false;
+    this.settingsMenuOpen = !this.settingsMenuOpen;
+    this.changeDetector.markForCheck();
+  }
+
+  protected toggleViewMenu(event?: Event): void {
+    event?.stopPropagation();
+    this.settingsMenuOpen = false;
+    this.viewMenuOpen = !this.viewMenuOpen;
+    this.changeDetector.markForCheck();
+  }
+
+  protected chooseSheetView(view: 'header' | 'deploy' | 'plan'): void {
+    this.viewMenuOpen = false;
+    this.openSheetView(view);
+  }
+
+  protected sheetViewLabel(): string {
+    if (!this.sheetPanelOpen || this.sheetView === 'plan') {
+      return 'Orders';
+    }
+    return this.sheetView === 'deploy' ? 'Deploy' : 'Header';
+  }
+
+  protected runSettingsAction(action: 'save' | 'loadSim' | 'loadSetup' | 'sheet' | 'loadReplay' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'layout'): void {
+    this.settingsMenuOpen = false;
+    if (action === 'save') {
+      void this.downloadSimSheet();
+    } else if (action === 'loadSim') {
+      void this.loadMatchingSim();
+    } else if (action === 'armyA') {
+      this.onArmySelected('Army A');
+    } else if (action === 'armyB') {
+      this.onArmySelected('Army B');
+    } else if (action === 'layout') {
+      this.toggleFullWidth();
+    } else if (action === 'loadSetup') {
+      const input = document.getElementById('turnFile') as HTMLInputElement | null;
+      if (input) {
+        this.queueSetupLoad(input);
+      }
+    } else if (action === 'sheet') {
+      this.toggleSheetPanel();
+    } else if (action === 'loadReplay') {
+      const input = document.getElementById('replayFile') as HTMLInputElement | null;
+      if (input) {
+        this.queueReplayLoad(input);
+      }
+    } else if (action === 'replay') {
+      this.openReplay();
+    } else {
+      this.askClearAll();
+    }
+    this.changeDetector.markForCheck();
+  }
+
+  private settingsMenuBlocked(): boolean {
+    return !!(
+      this.missingSimWarning ||
+      this.orderWarning ||
+      this.savePrompt ||
+      this.turnLoadChoice ||
+      this.followPick ||
+      this.mapPaint ||
+      this.valueEntry ||
+      this.chipModeMenu ||
+      this.coordinateClearMenu ||
+      this.valueAction ||
+      this.clearAllPrompt ||
+      this.simFileChoices ||
+      this.warningMessage ||
+      this.entrenchmentWarning
+    );
   }
 
   protected toggleSheetPanel(): void {
-    this.sheetPanelOpen = !this.sheetPanelOpen;
-    this.changeDetector.markForCheck();
+    if (this.sheetPanelOpen) {
+      this.openSheetView('plan');
+      return;
+    }
+    this.openSheetView(this.lastOpenSheetView);
   }
 
-  protected openSheetView(view: 'header' | 'deploy'): void {
-    this.sheetView = view;
-    this.sheetPanelOpen = true;
+  protected openSheetView(view: 'header' | 'deploy' | 'plan'): void {
+    if (view === 'plan') {
+      if (this.sheetView === 'header' || this.sheetView === 'deploy') {
+        this.lastOpenSheetView = this.sheetView;
+      }
+      this.sheetView = 'plan';
+      this.sheetPanelOpen = false;
+    } else {
+      this.sheetView = view;
+      this.lastOpenSheetView = view;
+      this.sheetPanelOpen = true;
+    }
+    this.storeSheetPanelOpen();
     this.changeDetector.markForCheck();
+    this.queueLaptopRowFit();
+  }
+
+  private readSheetPanelOpen(): boolean {
+    try {
+      const stored = localStorage.getItem(this.sheetPanelStorageKey);
+      if (stored === 'open') {
+        return true;
+      }
+      if (stored === 'closed') {
+        return false;
+      }
+    } catch {
+      // Ignore a blocked store. Laptop still starts with the sheet closed.
+    }
+    return !this.layout.laptop();
+  }
+
+  private storeSheetPanelOpen(): void {
+    try {
+      localStorage.setItem(this.sheetPanelStorageKey, this.sheetPanelOpen ? 'open' : 'closed');
+    } catch {
+      // Ignore a blocked store. The choice still lasts for this visit.
+    }
+  }
+
+  private readShowHeightNumbers(): boolean {
+    try {
+      return localStorage.getItem(this.heightNumbersStorageKey) === 'on';
+    } catch {
+      return false;
+    }
+  }
+
+  private storeShowHeightNumbers(): void {
+    try {
+      localStorage.setItem(this.heightNumbersStorageKey, this.showHeightNumbers ? 'on' : 'off');
+    } catch {
+      // Ignore a blocked store. The choice still lasts for this visit.
+    }
   }
 
   protected toggleFullWidth(): void {
     this.layout.toggle();
     this.changeDetector.markForCheck();
     requestAnimationFrame(() => this.changeDetector.markForCheck());
-  }
-
-  protected layoutLabel(): string {
-    return this.layout.label();
+    this.queueLaptopRowFit();
   }
 
   protected boardCellWidth(): number {
@@ -2484,7 +2648,14 @@ export class App {
   }
 
   protected boardCellHeight(): number {
-    return this.isMapZoomed() ? 33 : 22;
+    if (this.isMapZoomed()) {
+      return 33;
+    }
+    if (!this.layout.laptop()) {
+      return 22;
+    }
+    this.queueLaptopRowFit();
+    return this.laptopRowHeight;
   }
 
   @HostListener('window:resize')
@@ -2492,6 +2663,57 @@ export class App {
     this.layout.syncToWindow();
     this.changeDetector.markForCheck();
     requestAnimationFrame(() => this.changeDetector.markForCheck());
+    this.queueLaptopRowFit();
+  }
+
+  private queueLaptopRowFit(): void {
+    if (this.laptopRowFitQueued || typeof requestAnimationFrame !== 'function') {
+      return;
+    }
+    this.laptopRowFitQueued = true;
+    requestAnimationFrame(() => {
+      this.laptopRowFitQueued = false;
+      this.fitLaptopRowHeight();
+    });
+  }
+
+  private fitLaptopRowHeight(): void {
+    if (!this.layout.laptop() || this.isMapZoomed() || typeof document === 'undefined') {
+      if (this.laptopRowHeight !== 21) {
+        this.laptopRowHeight = 21;
+        this.changeDetector.markForCheck();
+      }
+      return;
+    }
+    const frame = document.querySelector('.map-frame') as HTMLElement | null;
+    const map = document.querySelector('.map.panel') as HTMLElement | null;
+    const shell = document.querySelector('.app-shell') as HTMLElement | null;
+    if (!frame || !map || !shell) {
+      return;
+    }
+    const frameBox = frame.getBoundingClientRect();
+    if (frameBox.top < 8 && frameBox.height < 8) {
+      return;
+    }
+    const rows = this.visibleRows().length + 1;
+    if (rows < 2) {
+      return;
+    }
+    const mapStyle = getComputedStyle(map);
+    const shellStyle = getComputedStyle(shell);
+    const available =
+      window.innerHeight -
+      frameBox.top -
+      parseFloat(mapStyle.paddingBottom) -
+      parseFloat(mapStyle.borderBottomWidth) -
+      parseFloat(shellStyle.paddingBottom) -
+      2;
+    const fitted = Math.floor(available / rows);
+    const next = Math.max(16, Math.min(21, fitted));
+    if (next !== this.laptopRowHeight) {
+      this.laptopRowHeight = next;
+      this.changeDetector.markForCheck();
+    }
   }
 
   protected helpView(): OrderHelpView | null {
@@ -3048,7 +3270,20 @@ export class App {
 
   protected cellLabel(cell: MapCell): string {
     const feature = cell.feature === 'open' ? '' : cell.token[0];
+    if (!this.showHeightNumbers) {
+      return feature;
+    }
     return feature ? `${feature}${cell.height}` : String(cell.height);
+  }
+
+  protected heightNumbersLabel(): string {
+    return this.showHeightNumbers ? 'Show height number On' : 'Show height number Off';
+  }
+
+  protected toggleHeightNumbers(): void {
+    this.showHeightNumbers = !this.showHeightNumbers;
+    this.storeShowHeightNumbers();
+    this.changeDetector.markForCheck();
   }
 
   protected glyphIsLight(height: number): boolean {
@@ -5050,12 +5285,12 @@ export class App {
   protected orderIntentLine(): string {
     const unitId = this.highlightedFederationId;
     if (unitId === null) {
-      return 'Selected federation: none';
+      return this.squareInspectLine() ?? 'Selected federation: none';
     }
     const kind = this.highlightedFederationKind;
     const unit = this.federationUnit(unitId, kind);
     if (!unit) {
-      return 'Selected federation: none';
+      return this.squareInspectLine() ?? 'Selected federation: none';
     }
     const row = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
     const armyName = kind === 'own' ? this.selectedArmy?.name : this.enemyArmy?.name;
@@ -5083,6 +5318,49 @@ export class App {
     return alternative
       ? `Federation ${unit.id} ${unit.troopCode}: ${primary} ${alternative}`
       : `Federation ${unit.id} ${unit.troopCode}: ${primary}`;
+  }
+
+  private inspectEmptySquare(x: number, y: number): void {
+    if (this.cellHasFederation(x, y)) {
+      this.inspectedSquare = null;
+      return;
+    }
+    this.inspectedSquare = { x, y };
+    this.changeDetector.markForCheck();
+  }
+
+  private squareInspectLine(): string | null {
+    const square = this.inspectedSquare;
+    if (!square) {
+      return null;
+    }
+    const cell = this.rows[square.y - 1]?.[square.x - 1];
+    if (!cell) {
+      return null;
+    }
+    const terrain = this.terrainInspectName(cell);
+    return terrain
+      ? `Coordinate ${square.x}/${square.y}, Height: ${cell.height}, ${terrain}`
+      : `Coordinate ${square.x}/${square.y}, Height: ${cell.height}`;
+  }
+
+  private terrainInspectName(cell: MapCell): string | null {
+    switch (cell.token[0]) {
+      case 'W':
+        return 'woods';
+      case 'b':
+        return 'bushes';
+      case '#':
+        return 'village';
+      case '*':
+        return 'river';
+      case '/':
+        return 'pontoon';
+      case '$':
+        return 'fortress wall';
+      default:
+        return null;
+    }
   }
 
   private choicePreviewHelp(): OrderHelpView | null {
@@ -6320,6 +6598,23 @@ export class App {
       this.changeDetector.markForCheck();
       return;
     }
+    if (event.key === 'Escape' && event.type === 'keydown' && this.parsedTurn && this.header) {
+      if (this.viewMenuOpen) {
+        this.viewMenuOpen = false;
+        this.changeDetector.markForCheck();
+        return;
+      }
+      if (this.settingsMenuOpen) {
+        this.settingsMenuOpen = false;
+        this.changeDetector.markForCheck();
+        return;
+      }
+      if (!this.settingsMenuBlocked()) {
+        this.settingsMenuOpen = true;
+        this.changeDetector.markForCheck();
+        return;
+      }
+    }
     if (
       event.type === 'keydown' &&
       (event.ctrlKey || event.metaKey) &&
@@ -7309,6 +7604,7 @@ export class App {
     this.enemyByCoord = new Map<string, FederationUnit>();
     this.highlightedFederationId = null;
     this.highlightedFederationKind = 'own';
+    this.inspectedSquare = null;
     this.selectedMapFederations = [];
     this.clearMapDeployAreaMark();
     this.clearMapSelectMark();

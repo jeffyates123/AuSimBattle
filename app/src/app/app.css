@@ -35,7 +35,7 @@
   gap: 12px;
   box-sizing: border-box;
   min-height: 100vh;
-  padding: 0 12px 12px;
+  padding: 0 12px 12px 4px;
 }
 
 .board-column {
@@ -49,6 +49,21 @@
 .app-shell.full-width .board-column {
   align-items: stretch;
   width: 100%;
+}
+
+.app-shell.laptop-layout {
+  height: 100vh;
+  max-height: 100vh;
+  overflow: hidden;
+  padding-bottom: 4px;
+}
+
+.app-shell.laptop-layout .board-column {
+  gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
 }
 
 .app-shell.help-open {
@@ -242,24 +257,72 @@ app-replay .app-shell {
   margin-bottom: 0;
 }
 
+.plan-panel {
+  display: none;
+}
+
 .header-actions {
-  display: grid;
-  grid-template-columns: repeat(3, 78px);
+  position: relative;
+  display: flex;
   justify-content: end;
   justify-self: end;
-  gap: 2px 4px;
   align-self: center;
 }
 
-.header-actions .session-action,
-.header-actions .sheet-toggle {
+.settings-toggle {
   box-sizing: border-box;
-  width: 78px;
-  padding: 0 4px;
-  font-size: 11px;
-  line-height: 14px;
-  height: 16px;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  color: #e8edf5;
+}
+
+.settings-toggle svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.settings-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  min-width: 188px;
+  padding: 4px 0;
+  border: 1px solid #3f5678;
+  border-radius: 6px;
+  background: #1a2331;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.settings-menu .session-action,
+.settings-menu .sheet-toggle {
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #e8edf5;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 24px;
+  text-align: left;
   white-space: nowrap;
+}
+
+.settings-menu .session-action:hover:not(:disabled),
+.settings-menu .sheet-toggle:hover:not(:disabled) {
+  background: #243852;
+}
+
+.settings-menu .session-action:disabled {
+  color: #7f8da3;
 }
 
 .sheet-fields {
@@ -319,9 +382,9 @@ app-replay .app-shell {
   box-sizing: border-box;
 }
 
-.sheet-head input[type='number'],
-.sheet-head input[type='date'],
-.sheet-head select {
+.sheet-fields input[type='number'],
+.sheet-fields input[type='date'],
+.sheet-fields select {
   width: 100%;
   border: 0;
   background: transparent;
@@ -554,7 +617,7 @@ input[type='date'] {
   grid-template-columns: max-content minmax(0, 1fr) max-content;
   align-items: center;
   gap: 8px;
-  margin: 0 0 4px;
+  margin: 0;
   border-bottom: 1px solid #3f5678;
 }
 
@@ -567,7 +630,21 @@ input[type='date'] {
 }
 
 .deploy-heading .app-title {
-  justify-self: center;
+  margin: 0 0 0 4px;
+  font-size: 1rem;
+  line-height: 22px;
+  justify-self: start;
+}
+
+.deploy-heading .order-intent {
+  margin: 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 22px;
 }
 
 .deploy-heading .bar-actions {
@@ -576,13 +653,84 @@ input[type='date'] {
 }
 
 .view-switch {
+  position: relative;
   display: inline-flex;
   align-items: flex-end;
   gap: 4px;
 }
 
+.view-tab.view-menu-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 108px;
+  height: 26px;
+  border: 2px solid #8fb4e8;
+  border-radius: 6px;
+  background: #243852;
+  color: #ffffff;
+  padding: 0 8px 0 10px;
+  top: 0;
+  box-shadow: inset 0 -2px 0 #8fb4e8;
+}
+
+.view-menu-caret {
+  width: 0;
+  height: 0;
+  margin-left: auto;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid #ffffff;
+}
+
+.view-menu-toggle[aria-expanded='true'] .view-menu-caret {
+  border-top: 0;
+  border-bottom: 6px solid #ffffff;
+}
+
+.view-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+  padding: 4px 0;
+  border: 1px solid #3f5678;
+  border-radius: 6px;
+  background: #1a2331;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.view-menu-item {
+  box-sizing: border-box;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #e8edf5;
+  font-size: 1rem;
+  font-weight: 900;
+  line-height: 24px;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.view-menu-item:hover {
+  background: #243852;
+}
+
+.deploy-panel {
+  display: grid;
+  gap: 4px;
+}
+
 .placed-count {
-  margin: 0 0 0 10px;
+  margin: 0;
   font-weight: 700;
   color: #d7e6ff;
   white-space: nowrap;
@@ -605,6 +753,49 @@ input[type='date'] {
   flex-shrink: 0;
   gap: 4px;
   margin-left: 0;
+}
+
+.map-controls .sheet-fields,
+.map-controls .deploy-panel {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin-left: 8px;
+  padding: 0 0 0 12px;
+  border-left: 2px solid #8aa0bc;
+}
+
+.map-controls .sheet-fields {
+  font-size: 11px;
+  row-gap: 2px;
+  column-gap: 4px;
+  width: auto;
+  max-width: 100%;
+}
+
+.map-controls .sheet-fields > span,
+.map-controls .sheet-fields .label-with-slot,
+.map-controls .sheet-fields .general-label,
+.map-controls .sheet-fields .army-label {
+  white-space: nowrap;
+}
+
+.map-controls .sheet-fields .sheet-value {
+  min-width: 52px;
+  min-height: 20px;
+  padding: 0 4px;
+  font-size: 11px;
+}
+
+.map-controls .sheet-fields .sheet-value.coord {
+  width: 40px;
+  min-width: 40px;
+  max-width: 40px;
+  height: 20px;
+}
+
+.map-controls .palette-grid {
+  width: 100%;
+  padding-left: 0;
 }
 
 .map-view-modes {
@@ -704,6 +895,7 @@ input[type='date'] {
   padding: 2px 7px;
   color: #9eb0c8;
   background: #0f1a28;
+  font-weight: 700;
 }
 
 .chip-mode-value {
@@ -790,18 +982,6 @@ span.chip-mode-value {
   border-color: #3f5678;
 }
 
-.info-tip {
-  align-self: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 50%;
-  font-family: Georgia, 'Times New Roman', serif;
-  font-style: italic;
-  font-weight: 700;
-  line-height: 1;
-}
-
 .map-heading {
   position: relative;
   display: flex;
@@ -818,84 +998,302 @@ span.chip-mode-value {
   max-width: 100%;
 }
 
-@media (max-width: 1554px) {
-  .map-view-modes {
-    grid-template-columns: repeat(4, 48px);
-  }
+.app-shell.full-width .map-controls {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 
-  .chip-mode {
-    width: 46px;
-    min-width: 46px;
-  }
+.app-shell.full-width .chip-display-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 
-  .chip-mode.split {
-    margin-left: 8px;
-    padding-left: 8px;
-    width: 58px;
-    min-width: 58px;
-  }
+.app-shell.full-width .chip-mode {
+  flex: 1 1 56px;
+  width: auto;
+  min-width: 56px;
+}
 
-  .chip-display-picker button,
-  .map-view-modes button {
-    padding: 2px 3px;
-    font-size: 11px;
-  }
+.app-shell.full-width .chip-mode.split {
+  flex-basis: 71px;
+  min-width: 71px;
+}
+
+.app-shell.laptop-layout .sheet-head,
+.app-shell.laptop-layout .map {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-shell.laptop-layout .sheet-head {
+  flex-shrink: 0;
+}
+
+.app-shell.laptop-layout .map.panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-top: 4px;
+  overflow: visible;
+}
+
+.app-shell.laptop-layout .map-frame {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow: auto;
+}
+
+.app-shell.laptop-layout .deploy-heading .app-title {
+  font-size: 0.95rem;
+}
+
+.app-shell.laptop-layout .map-view-modes {
+  grid-template-columns: repeat(4, 48px);
+}
+
+.app-shell.laptop-layout .chip-mode {
+  flex: 1 1 46px;
+  width: auto;
+  min-width: 46px;
+}
+
+
+.app-shell.laptop-layout .chip-display-picker button,
+.app-shell.laptop-layout .map-view-modes button {
+  box-sizing: border-box;
+  height: 22px;
+  padding: 2px 3px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+
+.app-shell.laptop-layout .sheet-fields {
+  grid-template-columns:
+    max-content minmax(72px, max-content)
+    max-content minmax(96px, max-content)
+    max-content minmax(108px, max-content)
+    max-content minmax(128px, max-content);
+  column-gap: 6px;
+}
+
+.app-shell.laptop-layout .map-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 100%;
+  overflow: visible;
+  z-index: 3;
+}
+
+.app-shell.laptop-layout .map-controls {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-items: start;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-shell.laptop-layout .chip-display-picker,
+.app-shell.laptop-layout .map-controls .sheet-fields,
+.app-shell.laptop-layout .map-controls .deploy-panel {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: flex-start;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 0 0 0 12px;
+  border-left: 2px solid #8aa0bc;
+  border-top: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.app-shell.laptop-layout .map-controls .sheet-fields {
+  display: grid;
+  flex-flow: unset;
+}
+
+.app-shell.laptop-layout .map-controls .deploy-panel {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-shell.laptop-layout .chip-mode.split {
+  margin-left: 8px;
+  padding-left: 8px;
+  flex-basis: 58px;
+  min-width: 58px;
 }
 
 @media (max-width: 1365px) {
-  .deploy-heading .app-title {
-    font-size: 1.05rem;
+  .app-shell.laptop-layout .chip-mode {
+    flex-basis: 42px;
+    min-width: 42px;
   }
 
-  .sheet-fields {
-    grid-template-columns:
-      max-content minmax(72px, max-content)
-      max-content minmax(96px, max-content)
-      max-content minmax(108px, max-content)
-      max-content minmax(128px, max-content);
-    column-gap: 6px;
+  .app-shell.laptop-layout .chip-mode.split {
+    flex-basis: 52px;
+    min-width: 52px;
+  }
+
+  .app-shell.laptop-layout .map-view-modes {
+    grid-template-columns: repeat(4, 44px);
   }
 }
 
 @media (max-width: 1280px) {
-  .deploy-heading {
-    grid-template-columns: minmax(0, 1fr) auto;
+  .app-shell.laptop-layout .deploy-heading {
+    grid-template-columns: minmax(0, max-content) minmax(0, 1fr) max-content;
+  }
+}
+
+@media (max-width: 1100px) {
+  .app-shell.laptop-layout .sheet-fields {
+    grid-template-columns:
+      max-content minmax(72px, 1fr)
+      max-content minmax(72px, 1fr);
+    width: 100%;
+    max-width: 100%;
+    column-gap: 6px;
   }
 
-  .deploy-heading .app-title {
+  .app-shell.laptop-layout .battle-place {
+    grid-column: 1 / -1;
+    grid-row: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding-left: 0;
+  }
+
+  .app-shell.laptop-layout .fortress-label,
+  .app-shell.laptop-layout .fortress-actions,
+  .app-shell.laptop-layout .fortress-span {
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+
+  .app-shell.laptop-layout .fortress-span {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+}
+
+@media (max-width: 800px) {
+  .app-shell.laptop-layout .deploy-heading {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    justify-items: stretch;
+  }
+
+  .app-shell.laptop-layout .deploy-heading .order-intent {
+    grid-column: 1 / -1;
+  }
+
+  .app-shell.laptop-layout .deploy-heading .bar-actions {
+    justify-self: end;
+  }
+}
+
+@media (max-width: 1100px) {
+  .app-shell.laptop-layout .map-controls {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+
+  .app-shell.laptop-layout .chip-display-picker {
+    display: flex;
+    flex-flow: row nowrap;
+    margin-left: 4px;
+    padding-left: 8px;
+    gap: 2px;
+    overflow-x: auto;
+    max-width: 100%;
+    scrollbar-width: none;
+  }
+
+  .app-shell.laptop-layout .chip-display-picker::-webkit-scrollbar {
     display: none;
   }
 
-  .sheet-fields {
-    column-gap: 4px;
+  .app-shell.laptop-layout .chip-mode {
+    flex-basis: 36px;
+    min-width: 36px;
   }
 
-  .header-actions {
-    grid-template-columns: repeat(3, 72px);
+  .app-shell.laptop-layout .chip-mode.split {
+    margin-left: 4px;
+    padding-left: 4px;
+    flex-basis: 42px;
+    min-width: 42px;
   }
 
-  .header-actions .session-action,
-  .header-actions .sheet-toggle {
-    width: 72px;
+  .app-shell.laptop-layout .map-view-modes {
+    grid-template-columns: repeat(4, 40px);
   }
 
-  .map-heading {
-    flex-wrap: wrap;
-    width: 100%;
-    max-width: 100%;
+  .app-shell.laptop-layout .chip-display-picker button,
+  .app-shell.laptop-layout .map-view-modes button {
+    padding: 2px 1px;
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 900px) {
+  .app-shell.laptop-layout .chip-display-picker {
+    gap: 1px;
+    margin-left: 2px;
+    padding-left: 4px;
   }
 
-  .map-controls {
-    flex-wrap: wrap;
-    flex-shrink: 1;
-    min-width: 0;
-    max-width: 100%;
+  .app-shell.laptop-layout .chip-mode {
+    flex-basis: 34px;
+    min-width: 34px;
   }
 
-  .chip-display-picker {
-    flex-wrap: wrap;
-    min-width: 0;
-    max-width: 100%;
+  .app-shell.laptop-layout .chip-mode.split {
+    margin-left: 2px;
+    padding-left: 2px;
+    flex-basis: 40px;
+    min-width: 40px;
+  }
+
+  .app-shell.laptop-layout .map-view-modes {
+    grid-template-columns: repeat(4, 34px);
+    gap: 2px;
+  }
+
+  .app-shell.laptop-layout .chip-display-picker button,
+  .app-shell.laptop-layout .map-view-modes button {
+    font-size: 9px;
+    padding: 2px 0;
+  }
+}
+
+@media (max-width: 800px) {
+  .app-shell.laptop-layout .chip-mode {
+    flex-basis: 34px;
+    min-width: 34px;
+  }
+
+  .app-shell.laptop-layout .chip-mode.split {
+    flex-basis: 40px;
+    min-width: 40px;
+  }
+
+  .app-shell.laptop-layout .map-view-modes {
+    grid-template-columns: repeat(4, 34px);
   }
 }
 
@@ -909,16 +1307,31 @@ span.chip-mode-value {
 
 .map-title button.map-title-action {
   box-sizing: border-box;
-  height: 16px;
+  height: 21px;
   padding: 0 6px;
   font-size: 11px;
-  line-height: 14px;
+  line-height: 19px;
   white-space: nowrap;
 }
 
-.map-heading h2 {
-  margin: 0;
-  text-align: left;
+.app-shell.laptop-layout .map-title button.map-title-action {
+  height: 22px;
+  line-height: 20px;
+}
+
+.map-heading .view-tab.view-menu-toggle {
+  font-size: 1rem;
+  font-weight: 900;
+  line-height: 22px;
+  color: #ffffff;
+}
+
+.map-turn-label {
+  margin-top: 2px;
+  color: #e8edf5;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
   white-space: nowrap;
 }
 
@@ -1373,7 +1786,7 @@ span.chip-mode-value {
 }
 
 .chip-text {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 700;
   line-height: 1;
 }
@@ -1454,13 +1867,4 @@ span.chip-mode-value {
 
 .turn-label {
   font-weight: 700;
-}
-
-.status-line {
-  margin: 6px 0 0;
-  max-width: var(--board-w);
-  overflow: hidden;
-  color: #b9d9ff;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }

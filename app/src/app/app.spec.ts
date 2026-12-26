@@ -7,9 +7,17 @@ import { FederationOrder } from './models/battle';
 import { BetaDataService } from './services/beta-data.service';
 import { ReplayHandoffService } from './services/replay-handoff.service';
 
+function openSheetChoice(fixture: { nativeElement: HTMLElement; detectChanges(): void }, id: string): void {
+  (fixture.nativeElement.querySelector('#view-menu-toggle') as HTMLButtonElement).click();
+  fixture.detectChanges();
+  (fixture.nativeElement.querySelector(id) as HTMLButtonElement).click();
+  fixture.detectChanges();
+}
+
 describe('App', () => {
   beforeEach(async () => {
     localStorage.clear();
+    localStorage.setItem('ausim.sheet-panel', 'open');
     await TestBed.configureTestingModule({
       imports: [App],
     })
@@ -55,6 +63,8 @@ describe('App', () => {
     expect(app.chipText(unit!)).toBe('9');
     app.selectChipMode('shortName');
     expect(app.chipText(unit!)).toBe('GR');
+    expect(fixture.nativeElement.querySelector('.chip-display-picker')).toBeNull();
+    openSheetChoice(fixture, '#plan-tab');
     const labels = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
     expect(labels).toContain('Ty');
     expect(labels).toContain('EF');
@@ -86,7 +96,7 @@ describe('App', () => {
       downloadSimSheet(): Promise<void>;
       hoverFed(unit: { id: number; troopCode: string }, kind: 'own' | 'enemy', event: MouseEvent): void;
       selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
-      sheetView: 'header' | 'deploy';
+      sheetView: 'header' | 'deploy' | 'plan';
       orderWarning: string[] | null;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
@@ -1868,10 +1878,13 @@ describe('App', () => {
     const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Replay',
     ) as HTMLButtonElement;
-    expect(replaySwitch).toBeTruthy();
+    expect(replaySwitch).toBeFalsy();
     expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).toContain('124 D Feb 1813');
     expect(fixture.nativeElement.querySelector('.header-actions')?.textContent).not.toContain('124 D Feb 1813');
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.deploy-heading .header-actions')?.textContent).toContain('Replay');
+    expect([...fixture.nativeElement.querySelectorAll('button')].some((button) => (button as HTMLButtonElement).textContent?.trim() === 'Replay')).toBe(true);
     expect(fixture.nativeElement.textContent).not.toContain('124D0213.txt');
     const handoff = TestBed.inject(ReplayHandoffService);
     expect(handoff.launch?.mainTerrain).toBe('B');
@@ -2142,7 +2155,7 @@ describe('App', () => {
     expect(app.cellChips(11, 1)).toEqual([]);
     const show = [...fixture.nativeElement.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'Show') as HTMLButtonElement;
     expect(show).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('.glyph')?.textContent?.trim().length).toBeGreaterThan(0);
+    expect([...fixture.nativeElement.querySelectorAll('.glyph')].some((glyph) => (glyph as HTMLElement).textContent?.trim().length)).toBe(true);
     show.click();
     fixture.detectChanges();
     expect(app.fedsHidden).toBe(false);
@@ -2162,12 +2175,15 @@ describe('App', () => {
       visibleColumns(): number[];
       selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
       rangeOn: boolean;
+      statusMessage: string;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([body], '124D0113.txt', { type: 'text/plain' });
     await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
     app.onArmySelected('Army A');
     fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.chip-display-picker')).toBeNull();
+    openSheetChoice(fixture, '#plan-tab');
     const labels = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
     expect(labels).toContain('Ty');
     expect(labels).not.toContain('Sh');
@@ -2179,14 +2195,30 @@ describe('App', () => {
     expect(labels).not.toContain('March');
     expect(labels).toContain('Help');
     expect(labels).toContain('Zoom');
-    expect(labels.some((label) => label === 'Laptop' || label === 'Wide')).toBe(true);
-    expect(labels).toContain('Clear All');
+    expect(labels.some((label) => label === 'Laptop' || label === 'Wide' || label === 'Wide Screen')).toBe(false);
+    expect(labels).not.toContain('Clear All');
     expect(labels).not.toContain('Set-up');
+    expect(fixture.nativeElement.querySelector('.settings-toggle')).toBeTruthy();
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const menuLabels = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
+    expect(menuLabels).toContain('Clear All');
+    expect(menuLabels.some((label) => label === 'Laptop screen' || label === 'Wider Screen')).toBe(true);
     const title = fixture.nativeElement.querySelector('.map-title') as HTMLElement;
-    expect(title.querySelector('h2')?.textContent).toContain('The Battle field');
-    expect(['Laptop', 'Wide']).toContain(title.querySelector('.map-title-action')?.textContent?.trim());
+    expect(title.querySelector('#view-menu-toggle')?.textContent).toContain('Orders');
+    expect(title.querySelector('.map-turn-label')?.textContent).toContain('124 D Jan 1813');
+    expect(title.querySelector('h2')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.deploy-heading .view-tab')).toBeNull();
+    expect(title.querySelector('.map-title-action')).toBeNull();
     expect(fixture.nativeElement.querySelector('.deploy-heading .header-actions')?.textContent).toContain('Clear All');
     expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).toContain('Clear All');
+    const sheetToggle = fixture.nativeElement.querySelector('.sheet-toggle') as HTMLButtonElement;
+    if (sheetToggle.textContent?.includes('Show sheet')) {
+      sheetToggle.click();
+      fixture.detectChanges();
+      (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+      fixture.detectChanges();
+    }
     expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Hide sheet');
 
     const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
@@ -2234,7 +2266,7 @@ describe('App', () => {
     fixture.detectChanges();
     expect(zoom.classList.contains('active')).toBe(true);
     expect(zoom.getAttribute('aria-pressed')).toBe('true');
-    expect(fixture.nativeElement.textContent).toContain('Click one corner');
+    expect(app.statusMessage).toContain('Click one corner');
     app.onCellClick(click, 11, 1);
     app.onCellClick(click, 13, 3);
     fixture.detectChanges();
@@ -2245,25 +2277,242 @@ describe('App', () => {
     expect(zoom.classList.contains('active')).toBe(false);
     expect(app.visibleRows().length).toBe(40);
 
-    const widthToggle = [...fixture.nativeElement.querySelectorAll('button')].find((button) => {
-      const label = (button as HTMLButtonElement).textContent?.trim();
-      return label === 'Laptop' || label === 'Wide';
-    }) as HTMLButtonElement;
-    if (widthToggle.textContent?.trim() === 'Laptop') {
+    const layoutItem = (): HTMLButtonElement => {
+      (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      return [...fixture.nativeElement.querySelectorAll('.settings-menu button')].find((button) => {
+        const label = (button as HTMLButtonElement).textContent?.trim();
+        return label === 'Laptop screen' || label === 'Wider Screen';
+      }) as HTMLButtonElement;
+    };
+    let widthToggle = layoutItem();
+    if (widthToggle.textContent?.trim() === 'Laptop screen') {
       widthToggle.click();
       fixture.detectChanges();
     }
-    expect(widthToggle.textContent?.trim()).toBe('Wide');
+    widthToggle = layoutItem();
+    expect(widthToggle.textContent?.trim()).toBe('Wider Screen');
     widthToggle.click();
     fixture.detectChanges();
-    expect(widthToggle.textContent?.trim()).toBe('Laptop');
+    widthToggle = layoutItem();
+    expect(widthToggle.textContent?.trim()).toBe('Laptop screen');
     const shell = fixture.nativeElement.querySelector('.app-shell') as HTMLElement;
-    expect(shell.style.getPropertyValue('--cell-h')).toBe('22px');
+    const laptopCellH = Number.parseInt(shell.style.getPropertyValue('--cell-h'), 10);
+    expect(laptopCellH).toBeGreaterThanOrEqual(16);
+    expect(laptopCellH).toBeLessThanOrEqual(21);
     expect(localStorage.getItem('ausim.board-layout')).toBe('laptop');
     widthToggle.click();
     fixture.detectChanges();
-    expect(widthToggle.textContent?.trim()).toBe('Wide');
+    widthToggle = layoutItem();
+    expect(widthToggle.textContent?.trim()).toBe('Wider Screen');
     expect(localStorage.getItem('ausim.board-layout')).toBe('wide');
+  });
+
+  it('starts Laptop with the sheet closed and remembers Show sheet', async () => {
+    localStorage.setItem('ausim.board-layout', 'laptop');
+    localStorage.removeItem('ausim.sheet-panel');
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.settings-toggle')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.sheet-toggle')).toBeNull();
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const sheetToggle = fixture.nativeElement.querySelector('.sheet-toggle') as HTMLButtonElement;
+    expect(sheetToggle.textContent).toContain('Show sheet');
+    expect(fixture.nativeElement.querySelector('.sheet-fields')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#view-menu-toggle')?.textContent).toContain('Orders');
+    sheetToggle.click();
+    fixture.detectChanges();
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Hide sheet');
+    expect(fixture.nativeElement.querySelector('.sheet-fields')).toBeTruthy();
+    expect(localStorage.getItem('ausim.sheet-panel')).toBe('open');
+  });
+
+  it('switches army from Settings and keeps the order sentence beside the title', async () => {
+    localStorage.setItem('ausim.board-layout', 'laptop');
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      selectedArmySide: 'A' | 'B' | null;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.army-switch')).toBeNull();
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const armyItems = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].filter((button) =>
+      (button as HTMLButtonElement).textContent?.includes('Select Army'),
+    ) as HTMLButtonElement[];
+    expect(armyItems.map((button) => button.textContent?.trim())).toEqual(['Select Army A', 'Select Army B']);
+    armyItems[1].click();
+    fixture.detectChanges();
+    expect(app.selectedArmySide).toBe('B');
+    expect(fixture.nativeElement.querySelector('.settings-menu')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.deploy-tabs .app-title')?.textContent).toContain('Austerlitz Simulated Battle Planner');
+    expect(fixture.nativeElement.querySelector('.deploy-heading .order-intent')?.textContent).toContain('Selected federation: none');
+    expect(fixture.nativeElement.querySelector('.map-heading .order-intent')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.map.panel > .order-intent')).toBeNull();
+  });
+
+  it('opens the settings menu from the gear or Escape', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onDeployPreviewKey(event: KeyboardEvent): void;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.header-actions .session-action')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.settings-menu')).toBeNull();
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const menu = fixture.nativeElement.querySelector('.settings-menu') as HTMLElement;
+    expect(menu.textContent).toContain('Save SIM');
+    expect(menu.textContent).toContain('Load SIM');
+    expect(menu.textContent).toContain('Select Army A');
+    expect(menu.textContent).toContain('Select Army B');
+    expect(menu.textContent).toContain('Load Setup');
+    expect(menu.textContent).toContain('Hide sheet');
+    expect(menu.textContent?.includes('Laptop screen') || menu.textContent?.includes('Wider Screen')).toBe(true);
+    expect(menu.textContent).toContain('Show height number Off');
+    expect(menu.textContent).toContain('Load Replay');
+    expect(menu.textContent).toContain('Clear All');
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.settings-menu')).toBeNull();
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.settings-menu')).toBeTruthy();
+  });
+
+  it('starts with height numbers off and toggles them from Settings', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      showHeightNumbers: boolean;
+      cellLabel(cell: { feature: string; height: number; token: string }): string;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    expect(app.showHeightNumbers).toBe(false);
+    expect(app.cellLabel({ feature: 'open', height: 2, token: '.2' })).toBe('');
+    expect(app.cellLabel({ feature: 'woods', height: 6, token: 'W6' })).toBe('W');
+    const openGlyphs = [...fixture.nativeElement.querySelectorAll('.glyph')].map((glyph) => (glyph as HTMLElement).textContent?.trim() ?? '');
+    expect(openGlyphs.some((label) => /^\d$/.test(label))).toBe(false);
+
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const heightToggle = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].find((button) =>
+      (button as HTMLButtonElement).textContent?.includes('Show height number'),
+    ) as HTMLButtonElement;
+    expect(heightToggle.textContent?.trim()).toBe('Show height number Off');
+    heightToggle.click();
+    fixture.detectChanges();
+    expect(app.showHeightNumbers).toBe(true);
+    expect(app.cellLabel({ feature: 'open', height: 2, token: '.2' })).toBe('2');
+    expect(app.cellLabel({ feature: 'woods', height: 6, token: 'W6' })).toBe('W6');
+    expect(localStorage.getItem('ausim.show-height-numbers')).toBe('on');
+    expect(fixture.nativeElement.querySelector('.settings-menu')?.textContent).toContain('Show height number On');
+  });
+
+  it('opens Orders without the header fields or deploy tray', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    openSheetChoice(fixture, '#plan-tab');
+    expect(fixture.nativeElement.querySelector('#view-menu-toggle')?.textContent).toContain('Orders');
+    expect(fixture.nativeElement.querySelector('.sheet-fields')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.palette-grid')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.placed-count')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.info-tip')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.map')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.chip-display-picker')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.sheet-toggle')).toBeNull();
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Show sheet');
+
+    openSheetChoice(fixture, '#deploy-tab');
+    expect(fixture.nativeElement.querySelector('.deploy-heading .placed-count')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#deploy-panel .placed-count')?.textContent).toContain('Placed');
+    expect(fixture.nativeElement.querySelector('.palette-grid')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.chip-display-picker')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.map-heading #deploy-panel')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.sheet-head #deploy-panel')).toBeNull();
+
+    openSheetChoice(fixture, '#header-tab');
+    expect(fixture.nativeElement.querySelector('.map-heading #header-panel')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.sheet-head #header-panel')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.map-view-modes')).toBeTruthy();
+  });
+
+  it('shows the clicked empty square in the selected federation line', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      orderIntentLine(): string;
+      rows: Array<Array<{ x: number; y: number; token: string; height: number }>>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    const occupied = new Set(
+      [...fixture.nativeElement.querySelectorAll('.map-grid .cell')]
+        .map((cell, index) => ((cell as HTMLElement).querySelector('.unit-card') ? index : -1))
+        .filter((index) => index >= 0),
+    );
+    const emptyOpen = app.rows.flat().find((cell) => cell.token.startsWith('.') && !occupied.has((cell.y - 1) * 45 + (cell.x - 1)));
+    const bush = app.rows.flat().find((cell) => cell.token.startsWith('b') && !occupied.has((cell.y - 1) * 45 + (cell.x - 1)));
+    expect(emptyOpen).toBeTruthy();
+    expect(bush).toBeTruthy();
+    app.onCellClick(new MouseEvent('click'), emptyOpen!.x, emptyOpen!.y);
+    fixture.detectChanges();
+    expect(app.orderIntentLine()).toBe(`Coordinate ${emptyOpen!.x}/${emptyOpen!.y}, Height: ${emptyOpen!.height}`);
+    expect(fixture.nativeElement.querySelector('.order-intent')?.textContent).toContain('Coordinate');
+
+    app.onCellClick(new MouseEvent('click'), bush!.x, bush!.y);
+    fixture.detectChanges();
+    expect(app.orderIntentLine()).toBe(`Coordinate ${bush!.x}/${bush!.y}, Height: ${bush!.height}, bushes`);
   });
 
   it('shows order help for the clicked federation only while Help is on', async () => {
@@ -3076,6 +3325,7 @@ describe('App', () => {
     await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
     app.onArmySelected('Army A');
     fixture.detectChanges();
+    openSheetChoice(fixture, '#plan-tab');
 
     const field = (label: string) =>
       [...fixture.nativeElement.querySelectorAll('.chip-mode')].find((node) =>

@@ -254,44 +254,12 @@
 
   @if (parsedTurn && header) {
     <section class="sheet-head" [class.show-deploy]="sheetView === 'deploy'" [class.sheet-collapsed]="!sheetPanelOpen">
-      <div class="deploy-palette panel" [class.zoomed]="isMapZoomed()" (drop)="onTrayDrop($event)" (dragover)="onTrayDragOver($event)">
+      <div class="deploy-palette panel" [class.zoomed]="isMapZoomed()">
         <div class="deploy-heading">
           <div class="deploy-tabs">
-            <div class="view-switch" role="tablist" aria-label="Sheet view">
-            <button
-              type="button"
-              id="header-tab"
-              class="view-tab"
-              role="tab"
-              [class.active]="sheetView === 'header'"
-              [attr.aria-selected]="sheetView === 'header'"
-              aria-controls="header-panel"
-              (click)="openSheetView('header')"
-            >Header</button>
-            <button
-              type="button"
-              id="deploy-tab"
-              class="view-tab"
-              role="tab"
-              [class.active]="sheetView === 'deploy'"
-              [attr.aria-selected]="sheetView === 'deploy'"
-              aria-controls="deploy-panel"
-              (click)="openSheetView('deploy')"
-            >Deploy</button>
-            @if (selectedArmy && parsedTurn?.armies.length) {
-              <span class="placed-count">Placed {{ getPlacedCount() }}/{{ getTotalCount() }} ({{ getAvailableCount() }} available feds)</span>
-            }
+            <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
           </div>
-          @if (selectedArmy && parsedTurn?.armies.length) {
-            <button
-              type="button"
-              class="info-tip"
-              title="Drag federation chips onto your setup zone on The Battle field map. Right-click a federation for its settings. Double-click a deployed federation to remove it. Click a federation, then click the map to place it. Each subsequent click places the next federation in sequence. Click a federation, then Shift-click another to select the range. Click a deployment square to mark the start. While Shift is held, a white rectangle follows the pointer. Shift-click the other corner to place the group, or click to place the next federation."
-              aria-label="Drag federation chips onto your setup zone on The Battle field map. Right-click a federation for its settings. Double-click a deployed federation to remove it. Click a federation, then click the map to place it. Each subsequent click places the next federation in sequence. Click a federation, then Shift-click another to select the range. Click a deployment square to mark the start. While Shift is held, a white rectangle follows the pointer. Shift-click the other corner to place the group, or click to place the next federation."
-            >i</button>
-          }
-          </div>
-          <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
+          <p class="order-intent" [title]="orderIntentLine()">{{ orderIntentLine() }}</p>
           <div class="bar-actions">
             @if (hasReplay() && replayTurnLabel()) {
               <span class="muted turn-label">{{ replayTurnLabel() }}</span>
@@ -300,146 +268,75 @@
               <span class="muted">Parsing...</span>
             }
             <div class="header-actions">
-              @if (selectedArmy && parsedTurn?.armies.length) {
-                <button type="button" class="session-action" [disabled]="!canExport() || exporting" (click)="downloadSimSheet()">
-                  {{ exporting ? 'Saving...' : 'Save SIM' }}
-                </button>
-                <button type="button" class="session-action" [disabled]="loadingSim || !header" (click)="loadMatchingSim()">
-                  {{ loadingSim ? 'Loading...' : 'Load SIM' }}
-                </button>
-              }
-              <button type="button" class="session-action" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Setup</button>
               <button
                 type="button"
-                class="session-action sheet-toggle"
-                [attr.aria-expanded]="sheetPanelOpen"
-                [title]="sheetPanelOpen ? 'Hide the header and deploy panel' : 'Show the header and deploy panel'"
-                (click)="toggleSheetPanel()"
-              >{{ sheetPanelOpen ? 'Hide sheet' : 'Show sheet' }}</button>
-              <button type="button" class="session-action" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Replay</button>
-              @if (hasReplay()) {
-                <button
-                  type="button"
-                  class="session-action"
-                  title="Open the battlefield replay"
-                  (click)="openReplay()"
-                >Replay</button>
-              }
-              @if (selectedArmy && parsedTurn?.armies.length) {
-                <button type="button" class="session-action" (click)="askClearAll()">Clear All</button>
+                class="settings-toggle"
+                aria-label="Settings"
+                title="Settings. Esc also opens this menu."
+                [attr.aria-expanded]="settingsMenuOpen"
+                aria-haspopup="menu"
+                (click)="toggleSettingsMenu($event)"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true">
+                  <path fill="currentColor" d="M6.4 1.2h3.2l.3 1.6 1.4.6 1.4-1 2.3 2.3-1 1.4.6 1.4 1.6.3v3.2l-1.6.3-.6 1.4 1 1.4-2.3 2.3-1.4-1-1.4.6-.3 1.6H6.4l-.3-1.6-1.4-.6-1.4 1L.9 12.1l1-1.4-.6-1.4L0 8.9V5.7l1.3-.3.6-1.4-1-1.4L3.2.3l1.4 1 1.4-.6.4-1.5zM8 5.5A2.5 2.5 0 1 0 8 10.5 2.5 2.5 0 0 0 8 5.5z"/>
+                </svg>
+              </button>
+              @if (settingsMenuOpen) {
+                <div class="settings-menu" role="menu" aria-label="Settings">
+                  @if (selectedArmy && parsedTurn?.armies.length) {
+                    <button type="button" class="session-action" role="menuitem" [disabled]="!canExport() || exporting" (click)="runSettingsAction('save')">
+                      {{ exporting ? 'Saving...' : 'Save SIM' }}
+                    </button>
+                    <button type="button" class="session-action" role="menuitem" [disabled]="loadingSim || !header" (click)="runSettingsAction('loadSim')">
+                      {{ loadingSim ? 'Loading...' : 'Load SIM' }}
+                    </button>
+                    <button type="button" class="session-action" role="menuitem" [title]="armyChoiceLabel('Army A')" (click)="runSettingsAction('armyA')">Select Army A</button>
+                    <button type="button" class="session-action" role="menuitem" [title]="armyChoiceLabel('Army B')" (click)="runSettingsAction('armyB')">Select Army B</button>
+                  }
+                  <button type="button" class="session-action" role="menuitem" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="runSettingsAction('loadSetup')">Load Setup</button>
+                  <button
+                    type="button"
+                    class="session-action sheet-toggle"
+                    role="menuitem"
+                    [attr.aria-expanded]="sheetPanelOpen"
+                    [title]="sheetPanelOpen ? 'Hide the header and deploy panel' : 'Show the header and deploy panel'"
+                    (click)="runSettingsAction('sheet')"
+                  >{{ sheetPanelOpen ? 'Hide sheet' : 'Show sheet' }}</button>
+                  <button
+                    type="button"
+                    class="session-action"
+                    role="menuitem"
+                    [title]="layout.laptop() ? 'Switch to the Wider Screen layout' : 'Switch to the Laptop screen layout'"
+                    (click)="runSettingsAction('layout')"
+                  >{{ layout.laptop() ? 'Laptop screen' : 'Wider Screen' }}</button>
+                  <button
+                    type="button"
+                    class="session-action"
+                    role="menuitemcheckbox"
+                    [attr.aria-checked]="showHeightNumbers"
+                    [title]="showHeightNumbers ? 'Hide the height numbers on the map' : 'Show the height numbers on the map'"
+                    (click)="toggleHeightNumbers()"
+                  >{{ heightNumbersLabel() }}</button>
+                  <button type="button" class="session-action" role="menuitem" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="runSettingsAction('loadReplay')">Load Replay</button>
+                  @if (hasReplay()) {
+                    <button
+                      type="button"
+                      class="session-action"
+                      role="menuitem"
+                      title="Open the battlefield replay"
+                      (click)="runSettingsAction('replay')"
+                    >Replay</button>
+                  }
+                  @if (selectedArmy && parsedTurn?.armies.length) {
+                    <button type="button" class="session-action" role="menuitem" (click)="runSettingsAction('clear')">Clear All</button>
+                  }
+                </div>
               }
             </div>
           </div>
         </div>
-        @if (sheetPanelOpen && sheetView === 'header') {
-          <div id="header-panel" class="sheet-fields" role="tabpanel" aria-labelledby="header-tab">
-            <span>State:</span>
-            <span class="sheet-value">{{ header.state }}</span>
-            <span>Game:</span>
-            <span class="sheet-value">{{ header.gameId }}</span>
-            <span class="label-with-slot">SimNumber</span>
-            <span class="sheet-value">{{ header.simulationNumber }}</span>
-            <span class="label-with-slot general-label">General Federation</span>
-            <span class="value-slot">
-              <span class="sheet-value">
-                <input type="number" min="1" max="180" [(ngModel)]="header.generalFederation" (change)="saveHeaderDraft()" />
-              </span>
-            </span>
-            <span class="battle-place">
-              <span>{{ deploymentAreaLabel() }}</span>
-              <span>{{ mainTerrainLabel() }}</span>
-            </span>
-
-            <span>Account:</span>
-            <span class="sheet-value">{{ header.accountId }}</span>
-            <span>Player:</span>
-            <span class="sheet-value">{{ header.playerName?.toUpperCase() }}</span>
-            <span class="label-with-slot">Process Date</span>
-            <span class="sheet-value">
-              <input type="date" [(ngModel)]="header.processDate" (change)="saveHeaderDraft()" />
-            </span>
-            <span class="label-with-slot army-label">Army A or Army B?</span>
-            <span class="value-slot">
-              <span class="sheet-value">
-                <select [ngModel]="header.army" (ngModelChange)="onArmySelected($event)">
-                  <option [ngValue]="'Army A'">{{ armyChoiceLabel('Army A') }}</option>
-                  <option [ngValue]="'Army B'">{{ armyChoiceLabel('Army B') }}</option>
-                </select>
-              </span>
-            </span>
-
-            @if (fortressForSelectedArmy(); as fortress) {
-            <span class="fortress-label">Fortress Entrenchments:</span>
-            <div class="fortress-actions">
-              <span class="fortress-note">{{ fortress.sizeLabel }}, wall {{ fortress.wallStrength }}</span>
-              <button
-                type="button"
-                class="mini-action"
-                [class.active]="awaitingEntrenchment"
-                (click)="beginEntrenchmentPlacement($event)"
-              >Add</button>
-              <button type="button" class="mini-action" (click)="clearEntrenchments()">Clear</button>
-            </div>
-            @for (row of fortressSlotRows(); track $index) {
-              <div class="fortress-span" [class.bottom]="$index === 1">
-                @for (slot of row; track slot) {
-                  <div
-                    class="entrenchment"
-                    [class.anchor]="isAnchored(slot)"
-                    [class.between]="!isAnchored(slot)"
-                    [style.grid-column]="entrenchmentColumn(slot)"
-                  >
-                    <span class="slot-label">{{ slot }} <span class="slot-colon" aria-hidden="true">:</span></span>
-                    <span class="sheet-value coord">
-                      <input type="number" min="1" max="45" [(ngModel)]="fortressEntrenchments[slot - 1].x" (change)="onEntrenchmentEdited()" />
-                    </span>
-                    <span class="sheet-value coord">
-                      <input type="number" min="1" max="40" [(ngModel)]="fortressEntrenchments[slot - 1].y" (change)="onEntrenchmentEdited()" />
-                    </span>
-                    <button
-                      type="button"
-                      class="entrench-remove"
-                      [attr.aria-label]="'Remove entrenchment ' + slot"
-                      (click)="clearEntrenchmentSlot(slot)"
-                    >[x]</button>
-                  </div>
-                }
-              </div>
-            }
-            }
-          </div>
-        }
-        @if (sheetPanelOpen && sheetView === 'deploy' && selectedArmy && parsedTurn.armies.length) {
-          <div id="deploy-panel" class="palette-grid" role="tabpanel" aria-labelledby="deploy-tab" (mousedown)="keepShiftClickFromSelectingText($event)">
-            @for (unit of getUnplacedUnits(); track unit.id) {
-              <div
-                class="unit-card own"
-                [class.army-a-chip]="selectedArmySide === 'A'"
-                [class.army-b-chip]="selectedArmySide === 'B'"
-                [class.troop-infantry]="troopFamily(unit, selectedArmy.name) === 'infantry'"
-                [class.troop-cavalry]="troopFamily(unit, selectedArmy.name) === 'cavalry'"
-                [class.troop-artillery]="troopFamily(unit, selectedArmy.name) === 'artillery'"
-                [class.armed]="chipHighlight(unit.id, 'own') === 'current' && !isNextDeploy(unit.id) && !inDeployGroup(unit.id)"
-                [class.next-paint]="chipHighlight(unit.id, 'own') === 'next' && !isNextDeploy(unit.id) && !inDeployGroup(unit.id)"
-                [class.range-selected]="inDeployGroup(unit.id)"
-                [class.next-deploy]="isNextDeploy(unit.id)"
-                [class.save-error]="federationHasSaveError(unit.id)"
-                draggable="true"
-                (dragstart)="onUnitDragStart($event, unit.id)"
-                (dragend)="onUnitDragEnd()"
-                (click)="onPaletteUnitClick($event, unit.id)"
-                (contextmenu)="onChipContextMenu($event, unit.id, 'own')"
-                (mouseenter)="hoverFed(unit, 'own', $event)"
-                (mousemove)="moveFedTip($event)"
-                (mouseleave)="leaveFed($event)"
-              >
-                <span class="chip-text" [class.wide]="chipText(unit).length > 3">{{ chipText(unit) }}</span>
-                @if (federationHasSaveError(unit.id)) {
-                  <span class="save-error-mark" aria-hidden="true"></span>
-                }
-              </div>
-            }
-          </div>
+        @if (!sheetPanelOpen || sheetView === 'plan') {
+          <div id="plan-panel" class="plan-panel" role="tabpanel" aria-labelledby="view-menu-toggle"></div>
         }
       </div>
       @if (sheetView === 'deploy' && exportError) {
@@ -452,14 +349,26 @@
     <section class="map panel">
       <div class="map-heading">
         <div class="map-title">
-          <h2>The Battle field</h2>
-          <button
-            type="button"
-            class="map-title-action"
-            [attr.aria-pressed]="layout.laptop()"
-            [title]="layout.laptop() ? 'Switch to the Wide layout' : 'Switch to the Laptop layout'"
-            (click)="toggleFullWidth()"
-          >{{ layoutLabel() }}</button>
+          <div class="view-switch">
+            <button
+              type="button"
+              id="view-menu-toggle"
+              class="view-tab view-menu-toggle"
+              aria-haspopup="menu"
+              [attr.aria-expanded]="viewMenuOpen"
+              (click)="toggleViewMenu($event)"
+            ><span>{{ sheetViewLabel() }}</span><span class="view-menu-caret" aria-hidden="true"></span></button>
+            @if (viewMenuOpen) {
+              <div class="view-menu" role="menu" aria-label="Sheet view">
+                <button type="button" id="header-tab" class="view-menu-item" role="menuitem" (click)="chooseSheetView('header')">Header</button>
+                <button type="button" id="deploy-tab" class="view-menu-item" role="menuitem" (click)="chooseSheetView('deploy')">Deploy</button>
+                <button type="button" id="plan-tab" class="view-menu-item" role="menuitem" (click)="chooseSheetView('plan')">Orders</button>
+              </div>
+            }
+          </div>
+          @if (setupTurnLabel()) {
+            <span class="turn-label map-turn-label">{{ setupTurnLabel() }}</span>
+          }
         </div>
         <div class="map-controls">
           @if (selectedArmy && parsedTurn?.armies.length) {
@@ -527,11 +436,13 @@
               >Err</button>
             </div>
           }
+          @if (!sheetPanelOpen || sheetView === 'plan') {
           <div class="chip-display-picker" role="radiogroup" aria-label="Federation chip display mode">
           @for (mode of chipDisplayModes; track mode.value + '-' + highlightedFederationId + '-' + highlightedFederationKind + '-' + selectedModeValue(mode.value)) {
             <div
               class="chip-mode"
               [class.split]="mode.value === 'altCondition'"
+              [class.alt-row]="mode.row === 2"
               [class.coord-current]="isCurrentCoordField(mode.value)"
               [class.alt-dest-current]="altDestViewActive() && isCurrentCoordField(mode.value)"
               (contextmenu)="onCoordinateModeContextMenu($event, mode.value)"
@@ -563,7 +474,121 @@
               }
             </div>
           }
-        </div>
+          </div>
+          }
+          @if (sheetPanelOpen && sheetView === 'header' && header) {
+            <div id="header-panel" class="sheet-fields" role="tabpanel" aria-labelledby="view-menu-toggle">
+              <span>State:</span>
+              <span class="sheet-value">{{ header.state }}</span>
+              <span>Game:</span>
+              <span class="sheet-value">{{ header.gameId }}</span>
+              <span class="label-with-slot">SimNumber</span>
+              <span class="sheet-value">{{ header.simulationNumber }}</span>
+              <span class="label-with-slot general-label">General Federation</span>
+              <span class="value-slot">
+                <span class="sheet-value">
+                  <input type="number" min="1" max="180" [(ngModel)]="header.generalFederation" (change)="saveHeaderDraft()" />
+                </span>
+              </span>
+              <span class="battle-place">
+                <span>{{ deploymentAreaLabel() }}</span>
+                <span>{{ mainTerrainLabel() }}</span>
+              </span>
+
+              <span>Account:</span>
+              <span class="sheet-value">{{ header.accountId }}</span>
+              <span>Player:</span>
+              <span class="sheet-value">{{ header.playerName?.toUpperCase() }}</span>
+              <span class="label-with-slot">Process Date</span>
+              <span class="sheet-value">
+                <input type="date" [(ngModel)]="header.processDate" (change)="saveHeaderDraft()" />
+              </span>
+              <span class="label-with-slot army-label">Army A or Army B?</span>
+              <span class="value-slot">
+                <span class="sheet-value">
+                  <select [ngModel]="header.army" (ngModelChange)="onArmySelected($event)">
+                    <option [ngValue]="'Army A'">{{ armyChoiceLabel('Army A') }}</option>
+                    <option [ngValue]="'Army B'">{{ armyChoiceLabel('Army B') }}</option>
+                  </select>
+                </span>
+              </span>
+
+              @if (fortressForSelectedArmy(); as fortress) {
+              <span class="fortress-label">Fortress Entrenchments:</span>
+              <div class="fortress-actions">
+                <span class="fortress-note">{{ fortress.sizeLabel }}, wall {{ fortress.wallStrength }}</span>
+                <button
+                  type="button"
+                  class="mini-action"
+                  [class.active]="awaitingEntrenchment"
+                  (click)="beginEntrenchmentPlacement($event)"
+                >Add</button>
+                <button type="button" class="mini-action" (click)="clearEntrenchments()">Clear</button>
+              </div>
+              @for (row of fortressSlotRows(); track $index) {
+                <div class="fortress-span" [class.bottom]="$index === 1">
+                  @for (slot of row; track slot) {
+                    <div
+                      class="entrenchment"
+                      [class.anchor]="isAnchored(slot)"
+                      [class.between]="!isAnchored(slot)"
+                      [style.grid-column]="entrenchmentColumn(slot)"
+                    >
+                      <span class="slot-label">{{ slot }} <span class="slot-colon" aria-hidden="true">:</span></span>
+                      <span class="sheet-value coord">
+                        <input type="number" min="1" max="45" [(ngModel)]="fortressEntrenchments[slot - 1].x" (change)="onEntrenchmentEdited()" />
+                      </span>
+                      <span class="sheet-value coord">
+                        <input type="number" min="1" max="40" [(ngModel)]="fortressEntrenchments[slot - 1].y" (change)="onEntrenchmentEdited()" />
+                      </span>
+                      <button
+                        type="button"
+                        class="entrench-remove"
+                        [attr.aria-label]="'Remove entrenchment ' + slot"
+                        (click)="clearEntrenchmentSlot(slot)"
+                      >[x]</button>
+                    </div>
+                  }
+                </div>
+              }
+              }
+            </div>
+          }
+          @if (sheetPanelOpen && sheetView === 'deploy' && selectedArmy && parsedTurn?.armies.length) {
+            <div id="deploy-panel" class="deploy-panel" role="tabpanel" aria-labelledby="view-menu-toggle" (drop)="onTrayDrop($event)" (dragover)="onTrayDragOver($event)">
+              <p class="placed-count">Placed {{ getPlacedCount() }}/{{ getTotalCount() }} ({{ getAvailableCount() }} available feds)</p>
+              <div class="palette-grid" (mousedown)="keepShiftClickFromSelectingText($event)">
+              @for (unit of getUnplacedUnits(); track unit.id) {
+                <div
+                  class="unit-card own"
+                  [class.army-a-chip]="selectedArmySide === 'A'"
+                  [class.army-b-chip]="selectedArmySide === 'B'"
+                  [class.troop-infantry]="troopFamily(unit, selectedArmy.name) === 'infantry'"
+                  [class.troop-cavalry]="troopFamily(unit, selectedArmy.name) === 'cavalry'"
+                  [class.troop-artillery]="troopFamily(unit, selectedArmy.name) === 'artillery'"
+                  [class.armed]="chipHighlight(unit.id, 'own') === 'current' && !isNextDeploy(unit.id) && !inDeployGroup(unit.id)"
+                  [class.next-paint]="chipHighlight(unit.id, 'own') === 'next' && !isNextDeploy(unit.id) && !inDeployGroup(unit.id)"
+                  [class.range-selected]="inDeployGroup(unit.id)"
+                  [class.next-deploy]="isNextDeploy(unit.id)"
+                  [class.save-error]="federationHasSaveError(unit.id)"
+                  draggable="true"
+                  (dragstart)="onUnitDragStart($event, unit.id)"
+                  (dragend)="onUnitDragEnd()"
+                  (click)="onPaletteUnitClick($event, unit.id)"
+                  (contextmenu)="onChipContextMenu($event, unit.id, 'own')"
+                  (mouseenter)="hoverFed(unit, 'own', $event)"
+                  (mousemove)="moveFedTip($event)"
+                  (mouseleave)="leaveFed($event)"
+                >
+                  <span class="chip-text" [class.wide]="chipText(unit).length > 3">{{ chipText(unit) }}</span>
+                  @if (federationHasSaveError(unit.id)) {
+                    <span class="save-error-mark" aria-hidden="true"></span>
+                  }
+                </div>
+              }
+              </div>
+            </div>
+          }
         </div>
       </div>
       @if (tipVisible()) {
@@ -692,10 +717,6 @@
         }
       </svg>
       </div>
-      <p class="order-intent">{{ orderIntentLine() }}</p>
-      @if (statusMessage) {
-        <p class="status-line">{{ statusMessage }}</p>
-      }
     </section>
   }
   </div>

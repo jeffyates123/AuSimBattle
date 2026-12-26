@@ -6,20 +6,24 @@ Angular app for setting up an Austerlitz play-by-email sim battle, and for repla
 
 ## Run
 
+Angular CLI 22.2.2 needs Node `^22.22.3`, `^24.15.0`, or `>=26.0.0`. Node 22.19 is too old and `ng serve` stops with that version message.
+
 ```text
 cd app
 npm install
 npm start
 ```
 
-`npm start` and `npm run build` run `app/scripts/copy-sim-sheets.mjs` first. That copies repo-root files named `SIM Sheet v0.6-*.xlsx` into `app/public/sim-sheets/`. It also copies turn files named like `136F0109.txt` or `136F0109.pdf` from `Austerlitz-Sim-Battle-Turns/battle-turns` into `app/public/battle-turns`, and the same names from the repo root into `app/public/turn-files`. Collection folders such as `Austerlitz-Sim-Battle-Turns/348_B` are copied to `app/public/collection/348_B`, with an `index.json` list. Collection SIM sheets, including names that end in `_S`, `_R`, or `_RS`, are also copied into `app/public/sim-sheets/`. `npm start` then serves the planner and a collection store on port 4202, proxied at `/api/collection`. That store reads and writes `Austerlitz-Sim-Battle-Turns/{game}_{letter}`. `npx ng serve` skips the copy and the collection store. Port 4200 is often already taken; `npx ng serve --port 4201` works. Tests:
+Then open `http://localhost:4200/`. The empty planner is `/planner`. `/replay` and `/admin` are the other screens.
+
+`npm start` and `npm run build` run `app/scripts/copy-sim-sheets.mjs` first. That copies repo-root files named `SIM Sheet v0.6-*.xlsx` into `app/public/sim-sheets/`. It also copies turn files named like `136F0109.txt` or `136F0109.pdf` from `Austerlitz-Sim-Battle-Turns/battle-turns` into `app/public/battle-turns`, and the same names from the repo root into `app/public/turn-files`. Collection folders such as `Austerlitz-Sim-Battle-Turns/348_B` are copied to `app/public/collection/348_B`, with an `index.json` list. Collection SIM sheets, including names that end in `_S`, `_R`, or `_RS`, are also copied into `app/public/sim-sheets/`. `npm start` then serves the planner on port 4200 and a collection store on port 4202, proxied at `/api/collection`. That store reads and writes `Austerlitz-Sim-Battle-Turns/{game}_{letter}` through `GET /api/collection/index`, `GET /api/collection/file`, `POST /api/collection/turn`, and `POST /api/collection/sheet`. `COLLECTION_PORT` can move the store off 4202. `npx ng serve` skips the copy and the collection store. Port 4200 is often already taken; `npx ng serve --port 4201` works. Tests:
 
 ```text
 cd app
-npx ng test
+npm test
 ```
 
-Specs: `turn-parser.service.spec.ts` (reads `../124W0213.txt` and `../124D0113.txt`), `turn-archive-name.spec.ts`, `board-layout.service.spec.ts`, `replay-parser.service.spec.ts`, `rules.service.spec.ts`, `excel-export.service.spec.ts`, `sim-sheet-validation.spec.ts`, `pdf-turn.spec.ts`, `firing-sight.spec.ts`, `march-reach.spec.ts`, `order-check.spec.ts`, `order-help.spec.ts`, `app.spec.ts`.
+`npx ng test` runs the same specs. Specs: `turn-parser.service.spec.ts` (reads `../124W0213.txt` and `../124D0113.txt`), `turn-archive-name.spec.ts`, `board-layout.service.spec.ts`, `replay-parser.service.spec.ts`, `rules.service.spec.ts`, `excel-export.service.spec.ts`, `sim-sheet-validation.spec.ts`, `pdf-turn.spec.ts`, `firing-sight.spec.ts`, `march-reach.spec.ts`, `order-check.spec.ts`, `order-help.spec.ts`, `commander-influence.spec.ts`, `square-outline.spec.ts`, `app.spec.ts`.
 
 The app is zoneless (no `zone.js`). After `await file.text()` and the other file fetches, `App` calls `ChangeDetectorRef.markForCheck()`. Any new async UI update needs the same, or a signal.
 
@@ -45,6 +49,7 @@ Helpful env vars:
 - `HOST` (default `127.0.0.1`)
 - `APP_DIST` (default `app/dist/ausim-battle/browser`)
 - `DATA_ROOT` (default `server/data/battles`)
+- `COLLECTION_ROOT` (default `Austerlitz-Sim-Battle-Turns`)
 
 Build and serve flow for beta:
 
@@ -61,6 +66,7 @@ Then start `server`. It serves `app/dist/ausim-battle/browser` and exposes:
 - `GET /api/setup-terrain?game=AU-124&letter=D&sim=196` (returns the stored setup text for that nation, game, and sim)
 - `GET /api/turn-file?code=136F0209&sim=196` (returns the next month's results turn when that file is on disk or already stored)
 - `GET /api/admin/battles`, `GET /api/admin/battles/:id/turn`, `GET /api/admin/battles/:id/sheet`
+- `GET /api/collection/index`, `GET /api/collection/file`, `POST /api/collection/turn`, `POST /api/collection/sheet`
 
 A production load copies the turn at once. The folder and file names come from the sheet:
 
@@ -85,7 +91,7 @@ On Windows, `npm run pack:windows` in `app` builds the app and writes `release/A
 
 1. Create a small VPS (2 vCPU / 4 GB RAM is enough).
 2. Point your domain A record to the VPS IP.
-3. Install Node LTS and Caddy.
+3. Install Node `^22.22.3`, `^24.15.0`, or `>=26.0.0`, and Caddy.
 4. Clone repo, run `npm install` in `app` and `server`.
 5. Build app once with `npm run build` in `app`.
 6. Run `npm start` in `server` under a process manager. Leave `HOST` at `127.0.0.1` so only Caddy reaches the app.
@@ -95,10 +101,10 @@ Caddy can issue and renew TLS certificates automatically for the domain.
 
 ## What the screen does
 
-1. First open shows **Austerlitz Simulated Battle Planner**. **Load Setup** and **Load Replay** sit on the right of the title. There is no paste box. `/admin` lists stored battles. A refresh keeps the loaded setup and replay.
+1. First open shows **Austerlitz Simulated Battle Planner**. **Load Setup** and **Load Replay** sit on the right of the title. There is no paste box. `/admin` lists stored battles when the beta server is running. On `npm start`, `/admin` opens and the list fails with `Battle list response was invalid.`, because that serve proxies only `/api/collection`. A refresh keeps the loaded setup and replay.
 2. **Load Setup** opens a `.txt` or `.pdf` file picker for a battle field turn (`The Battle field`). A PDF is converted to text, saved as a `.txt` of the same name, and that text is what gets loaded and stored. A valid setup stays on the planner. An invalid file shows the error. The load also writes the turn into `Austerlitz-Sim-Battle-Turns/{game}_{letter}` when that collection copy is not already there, using the `_S`, `_R`, or `_RS` name. If exactly one matching SIM sheet exists in that folder and there is no draft, that sheet loads straight away. If several sheets match, or a draft exists, a dialog offers each matching SIM sheet, **Restore last draft** when a draft exists, and **Load turn only**. After the setup is loaded, **Load SIM** and **Save SIM** are available. Loading a new setup clears any previous replay. The app then looks for the next month’s results file. `124D0113` looks for `124D0213`. If that results file is found, it is kept in memory. The planner does not jump to the replay. When that replay is in memory, each opposing federation that is still unplaced is put on the planner from the replay initial deployment: square, troop type, order, formation when the listing has one, men, and effectiveness. An opposing federation that already has a planner placement keeps that placement. If that opposing army has a stored draft, the draft is loaded first and the replay fills only the federations still unplaced. The fill runs once for that load. Removing a filled federation does not put it back on the next army switch. Those replay fills stay in memory and are not written to the draft until that army is edited.
 3. **Load Replay** opens a picker for a results turn (`Simulated battle No. N Initial Deployment`). The app looks for the previous month’s setup. `124D0213` looks for `124D0113`. That setup supplies the replay battlefield. If the previous setup is found, it is kept in memory.
-4. The title bar then has **Header** and **Deploy**, the placed count, and an **i** tip for deploy. A bold turn label such as `124 D Feb 1813` sits on the right of that title bar when a results file is in memory. That label is game number, state letter, three-letter month, and four-digit year, read from the file name or the turn text. **Save SIM**, **Load SIM**, **Load Setup**, **Load Replay**, **Replay**, and **Clear All** sit in three lines, right-justified to the right of the map, all the same width, without making that box taller. On Header they sit to the right of the deployment area. Help sits immediately to the right of the board. **Replay** appears only when a results file is in memory. Pressing it opens the replay. The army choice sits on the header sheet. A window narrower than the usual 33-pixel board starts in **Laptop**. A wider window starts in **Wide**.
+4. The title bar then has **Header** and **Deploy**, the placed count, and an **i** tip for deploy. A bold turn label such as `124 D Feb 1813` sits on the right of that title bar when a results file is in memory. That label is game number, state letter, three-letter month, and four-digit year, read from the file name or the turn text. **Save SIM**, **Load SIM**, **Load Setup**, **Hide sheet** / **Show sheet**, **Load Replay**, **Replay**, and **Clear All** sit in a three-column grid on that same title bar, right-justified, all the same width. **Hide sheet** / **Show sheet** sits under **Save SIM**. **Hide sheet** collapses the header fields or deploy tray so the map can use that height. **Show sheet** opens the panel again. Clicking **Header** or **Deploy** also opens it. Help sits immediately to the right of the board. **Replay** appears only when a results file is in memory. Pressing it opens the replay. The army choice sits on the header sheet. A window narrower than the usual 33-pixel board starts in **Laptop**. A wider window starts in **Wide**. The page sits flush with the top of the window.
 5. **Hide** / **Show**, **RG**, **Tips**, **CMD**, **Zoom**, **Undo**, **Help**, and **Err** sit on the map in two rows of the same size as the chip buttons. **CMD** sits to the right of **Tips**. **Err** sits under **CMD**. **Help** sits under **Tips**. A vertical line separates those eight buttons from **Ty**. **Laptop** or **Wide** sits under **The Battle field**, small enough to keep the map heading height. **Laptop** fits the 45 columns to the window and keeps 22-pixel rows. **Wide** uses 33-pixel cells, and fills a window wider than that board. The button shows the current layout. Pressing it switches, and the choice is kept after a refresh. The same button is on the replay. Help reserves space on the right so the board stays visible, and Wide shrinks the cells while Help is open. They stay available on both tabs once an army is selected. **RG** is also on the replay. **Undo** reverses the last order-row change, including place, move, remove, and a group write. A settings walk counts as one change. **Ctrl+Z** does the same. **Ctrl+Y** redoes the last undo. **Undo** stays available until there is nothing left to undo.
 6. The battlefield is always under the sheet panel. The status line sits under the map.
 7. **Help** is on the planner, replay, and admin screens. It starts off. Pressing it opens a side panel on the same screen. Pressing it again closes the panel. With Help on, click a federation to show that federation’s order: the order name, the full rules description, the additional order, formation, and destinations. On the planner the alternative order is included when one is written, first as one sentence such as `If beginning of battle round 12, Staged Retreat, keeping 5 coordinates`. While an order or additional-order list is open, Help stays available beside the list, and hovering a row shows that choice. On the replay the panel shows the order and formation from the current round.
@@ -253,7 +259,7 @@ Terrain comes from a setup battlefield when one is available. The previous month
 
 ## Admin
 
-`/admin` lists stored beta battles: when, name, account, game, sim, army, and whether the turn parsed. **Turn** downloads the stored text. **Sheet** downloads the workbook after Save SIM, or shows Pending. **Open planner** returns to the planner. **Refresh** reloads the list. **Help** opens the order-help panel.
+`/admin` lists stored beta battles: when, name, account, game, sim, army, and whether the turn parsed. **Turn** downloads the stored text. **Sheet** downloads the workbook after Save SIM, or shows Pending. **Open planner** returns to the planner. **Refresh** reloads the list. **Help** opens the order-help panel. That list comes from `/api/admin/battles` on the beta server after `npm run build` and `server` `npm start`, or from the Windows package. `npm start` in `app` still opens the page, and **Refresh** then shows `Battle list response was invalid.`
 
 ## Not done
 
@@ -276,7 +282,9 @@ Sample turns live in the repo root, next to the SIM workbooks. Warsaw `124W0213.
 | `app/src/app/order-help-panel.ts` | Side panel that shows the clicked federation’s order |
 | `app/src/app/replay.ts` | Replay map, round slider, setup terrain, unit hover, combat, range, march |
 | `app/src/app/replay.html` | Replay header, map, unit tooltip, and the title-row buttons back to the planner |
+| `app/src/app/admin.ts` | Stored beta battle list |
 | `app/src/app/admin.html` | Stored beta battles |
+| `app/src/app/admin.css` | Admin list layout |
 | `app/src/app/replay.css` | Replay transport and hover borders |
 | `app/src/app/services/replay-parser.service.ts` | Results grids, rounds, morale, terrain marks, fire and hand-to-hand fields |
 | `app/src/app/services/replay-handoff.service.ts` | Setup and results kept in memory and in the browser store |
@@ -285,7 +293,10 @@ Sample turns live in the repo root, next to the SIM workbooks. Warsaw `124W0213.
 | `app/src/app/services/turn-parser.service.ts` | Battlefield, brief, fortress line, battalion groups |
 | `app/src/app/services/firing-sight.ts` | Squares hidden by woods, a village, bushes, a ridge, a fortress wall, or a federation on the path |
 | `app/src/app/services/march-reach.ts` | Reachable squares from movement points and terrain cost |
+| `app/src/app/services/commander-influence.ts` | Commanders on the turn, `ComC`, and the commander area of influence |
+| `app/src/app/services/square-outline.ts` | Outer edge of firing-range, march, and command squares |
 | `app/src/app/services/order-check.ts` | Formation and pioneer-order warnings before Save SIM |
+| `app/src/app/services/sim-sheet-validation.ts` | Right-hand Valid or Error results written into the SIM workbook |
 | `app/src/app/services/order-help.ts` | Full order, additional-order, formation, and condition descriptions |
 | `app/src/app/services/help.service.ts` | Help panel on/off, shared across screens |
 | `app/src/app/services/board-layout.service.ts` | Laptop and Wide board layout, shared and stored |

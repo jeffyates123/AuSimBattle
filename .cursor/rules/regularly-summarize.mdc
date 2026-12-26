@@ -1,0 +1,17 @@
+---
+description: Summarize progress regularly during a task
+alwaysApply: true
+---
+
+# Regularly summarize
+
+Keep a short running summary while work is in progress, and a closing summary when a step or the task finishes.
+
+- After a meaningful chunk of work, say what changed, what was checked, and what is still open.
+- Do not wait until the end of a long task to say where things stand.
+- Keep each summary short. Name the files, the result, and the next step.
+- A closing summary covers what was asked, what landed, what was verified, and any leftover risk.
+
+Example:
+
+> Title buttons are in the banner. Sheet toggle sits under Save SIM. Next: lock the map toolbar to two rows, then check Laptop at 1024 and Wide at 1600.

@@ -1871,6 +1871,7 @@ describe('App', () => {
     expect(replaySwitch).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).toContain('124 D Feb 1813');
     expect(fixture.nativeElement.querySelector('.header-actions')?.textContent).not.toContain('124 D Feb 1813');
+    expect(fixture.nativeElement.querySelector('.deploy-heading .header-actions')?.textContent).toContain('Replay');
     expect(fixture.nativeElement.textContent).not.toContain('124D0213.txt');
     const handoff = TestBed.inject(ReplayHandoffService);
     expect(handoff.launch?.mainTerrain).toBe('B');
@@ -2184,8 +2185,9 @@ describe('App', () => {
     const title = fixture.nativeElement.querySelector('.map-title') as HTMLElement;
     expect(title.querySelector('h2')?.textContent).toContain('The Battle field');
     expect(['Laptop', 'Wide']).toContain(title.querySelector('.map-title-action')?.textContent?.trim());
-    expect(fixture.nativeElement.querySelector('.header-actions')?.textContent).toContain('Clear All');
-    expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).not.toContain('Clear All');
+    expect(fixture.nativeElement.querySelector('.deploy-heading .header-actions')?.textContent).toContain('Clear All');
+    expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).toContain('Clear All');
+    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Hide sheet');
 
     const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
     const click = new MouseEvent('click');

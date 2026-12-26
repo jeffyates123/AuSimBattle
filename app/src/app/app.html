@@ -253,7 +253,7 @@
   }
 
   @if (parsedTurn && header) {
-    <section class="sheet-head" [class.show-deploy]="sheetView === 'deploy'">
+    <section class="sheet-head" [class.show-deploy]="sheetView === 'deploy'" [class.sheet-collapsed]="!sheetPanelOpen">
       <div class="deploy-palette panel" [class.zoomed]="isMapZoomed()" (drop)="onTrayDrop($event)" (dragover)="onTrayDragOver($event)">
         <div class="deploy-heading">
           <div class="deploy-tabs">
@@ -266,7 +266,7 @@
               [class.active]="sheetView === 'header'"
               [attr.aria-selected]="sheetView === 'header'"
               aria-controls="header-panel"
-              (click)="sheetView = 'header'"
+              (click)="openSheetView('header')"
             >Header</button>
             <button
               type="button"
@@ -276,7 +276,7 @@
               [class.active]="sheetView === 'deploy'"
               [attr.aria-selected]="sheetView === 'deploy'"
               aria-controls="deploy-panel"
-              (click)="sheetView = 'deploy'"
+              (click)="openSheetView('deploy')"
             >Deploy</button>
             @if (selectedArmy && parsedTurn?.armies.length) {
               <span class="placed-count">Placed {{ getPlacedCount() }}/{{ getTotalCount() }} ({{ getAvailableCount() }} available feds)</span>
@@ -299,9 +299,39 @@
             @if (loading) {
               <span class="muted">Parsing...</span>
             }
+            <div class="header-actions">
+              @if (selectedArmy && parsedTurn?.armies.length) {
+                <button type="button" class="session-action" [disabled]="!canExport() || exporting" (click)="downloadSimSheet()">
+                  {{ exporting ? 'Saving...' : 'Save SIM' }}
+                </button>
+                <button type="button" class="session-action" [disabled]="loadingSim || !header" (click)="loadMatchingSim()">
+                  {{ loadingSim ? 'Loading...' : 'Load SIM' }}
+                </button>
+              }
+              <button type="button" class="session-action" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Setup</button>
+              <button
+                type="button"
+                class="session-action sheet-toggle"
+                [attr.aria-expanded]="sheetPanelOpen"
+                [title]="sheetPanelOpen ? 'Hide the header and deploy panel' : 'Show the header and deploy panel'"
+                (click)="toggleSheetPanel()"
+              >{{ sheetPanelOpen ? 'Hide sheet' : 'Show sheet' }}</button>
+              <button type="button" class="session-action" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Replay</button>
+              @if (hasReplay()) {
+                <button
+                  type="button"
+                  class="session-action"
+                  title="Open the battlefield replay"
+                  (click)="openReplay()"
+                >Replay</button>
+              }
+              @if (selectedArmy && parsedTurn?.armies.length) {
+                <button type="button" class="session-action" (click)="askClearAll()">Clear All</button>
+              }
+            </div>
           </div>
         </div>
-        @if (sheetView === 'header') {
+        @if (sheetPanelOpen && sheetView === 'header') {
           <div id="header-panel" class="sheet-fields" role="tabpanel" aria-labelledby="header-tab">
             <span>State:</span>
             <span class="sheet-value">{{ header.state }}</span>
@@ -379,7 +409,7 @@
             }
           </div>
         }
-        @if (sheetView === 'deploy' && selectedArmy && parsedTurn.armies.length) {
+        @if (sheetPanelOpen && sheetView === 'deploy' && selectedArmy && parsedTurn.armies.length) {
           <div id="deploy-panel" class="palette-grid" role="tabpanel" aria-labelledby="deploy-tab" (mousedown)="keepShiftClickFromSelectingText($event)">
             @for (unit of getUnplacedUnits(); track unit.id) {
               <div
@@ -411,35 +441,6 @@
             }
           </div>
         }
-        <div class="header-actions">
-          <div class="header-actions-row">
-            @if (selectedArmy && parsedTurn?.armies.length) {
-              <button type="button" class="session-action" [disabled]="!canExport() || exporting" (click)="downloadSimSheet()">
-                {{ exporting ? 'Saving...' : 'Save SIM' }}
-              </button>
-              <button type="button" class="session-action" [disabled]="loadingSim || !header" (click)="loadMatchingSim()">
-                {{ loadingSim ? 'Loading...' : 'Load SIM' }}
-              </button>
-            }
-          </div>
-          <div class="header-actions-row">
-            <button type="button" class="session-action" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Setup</button>
-            <button type="button" class="session-action" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Replay</button>
-          </div>
-          <div class="header-actions-row">
-            @if (hasReplay()) {
-              <button
-                type="button"
-                class="session-action"
-                title="Open the battlefield replay"
-                (click)="openReplay()"
-              >Replay</button>
-            }
-            @if (selectedArmy && parsedTurn?.armies.length) {
-              <button type="button" class="session-action" (click)="askClearAll()">Clear All</button>
-            }
-          </div>
-        </div>
       </div>
       @if (sheetView === 'deploy' && exportError) {
         <p class="error">{{ exportError }}</p>

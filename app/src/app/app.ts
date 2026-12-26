@@ -146,6 +146,7 @@ export class App {
   protected statusMessage = '';
   protected warningMessage: string | null = null;
   protected sheetView: 'header' | 'deploy' = 'header';
+  protected sheetPanelOpen = true;
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
   protected rangeOn = false;
   protected tipsOn = true;
@@ -2454,6 +2455,17 @@ export class App {
     this.help.toggle();
     this.changeDetector.markForCheck();
     requestAnimationFrame(() => this.changeDetector.markForCheck());
+  }
+
+  protected toggleSheetPanel(): void {
+    this.sheetPanelOpen = !this.sheetPanelOpen;
+    this.changeDetector.markForCheck();
+  }
+
+  protected openSheetView(view: 'header' | 'deploy'): void {
+    this.sheetView = view;
+    this.sheetPanelOpen = true;
+    this.changeDetector.markForCheck();
   }
 
   protected toggleFullWidth(): void {

@@ -411,25 +411,20 @@ export class ReplayComponent implements OnDestroy {
     this.help.toggle();
     this.changeDetector.markForCheck();
     requestAnimationFrame(() => this.changeDetector.markForCheck());
-  }
-
-  protected toggleLayout(): void {
-    this.layout.toggle();
-    this.changeDetector.markForCheck();
-    requestAnimationFrame(() => this.changeDetector.markForCheck());
-  }
-
-  protected layoutLabel(): string {
-    return this.layout.label();
+    this.queueMapRowFit();
   }
 
   protected boardCellWidth(): number {
     return this.layout.cellWidth(45, this.help.on());
   }
 
+  protected boardCellHeight(): number {
+    this.queueMapRowFit();
+    return this.mapRowHeight;
+  }
+
   protected fillsWindow(): boolean {
-    const fitted = this.layout.fittedCellWidth(45);
-    return this.layout.laptop() ? fitted < 33 : fitted > 33;
+    return true;
   }
 
   @HostListener('window:resize')
@@ -437,6 +432,51 @@ export class ReplayComponent implements OnDestroy {
     this.layout.syncToWindow();
     this.changeDetector.markForCheck();
     requestAnimationFrame(() => this.changeDetector.markForCheck());
+    this.queueMapRowFit();
+  }
+
+  private mapRowHeight = 22;
+  private mapRowFitQueued = false;
+
+  private queueMapRowFit(): void {
+    if (this.mapRowFitQueued || typeof requestAnimationFrame !== 'function') {
+      return;
+    }
+    this.mapRowFitQueued = true;
+    requestAnimationFrame(() => {
+      this.mapRowFitQueued = false;
+      this.fitMapRowHeight();
+    });
+  }
+
+  private fitMapRowHeight(): void {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    const frame = document.querySelector('.map-frame') as HTMLElement | null;
+    const map = document.querySelector('.map.panel') as HTMLElement | null;
+    const shell = document.querySelector('.app-shell') as HTMLElement | null;
+    if (!frame || !map || !shell) {
+      return;
+    }
+    const frameBox = frame.getBoundingClientRect();
+    if (frameBox.top < 8 && frameBox.height < 8) {
+      return;
+    }
+    const mapStyle = getComputedStyle(map);
+    const shellStyle = getComputedStyle(shell);
+    const available =
+      window.innerHeight -
+      frameBox.top -
+      parseFloat(mapStyle.paddingBottom) -
+      parseFloat(mapStyle.borderBottomWidth) -
+      parseFloat(shellStyle.paddingBottom) -
+      2;
+    const next = Math.max(16, Math.floor(available / 41));
+    if (next !== this.mapRowHeight) {
+      this.mapRowHeight = next;
+      this.changeDetector.markForCheck();
+    }
   }
 
   protected clickUnit(unit: ReplayUnit): void {

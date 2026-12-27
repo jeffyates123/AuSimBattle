@@ -1977,7 +1977,7 @@ describe('App', () => {
       const label = (button as HTMLButtonElement).textContent?.trim();
       return label === 'Laptop' || label === 'Wide';
     }) as HTMLButtonElement;
-    expect(replayLayout).toBeTruthy();
+    expect(replayLayout).toBeUndefined();
     replayFixture.detectChanges();
     const tips = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
@@ -2270,7 +2270,7 @@ describe('App', () => {
     fixture.detectChanges();
     const menuLabels = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
     expect(menuLabels).toContain('Clear All');
-    expect(menuLabels.some((label) => label === 'Use Laptop screen' || label === 'Use Wider Screen')).toBe(true);
+    expect(menuLabels.some((label) => label === 'Use Laptop screen' || label === 'Use Wider Screen')).toBe(false);
     const title = fixture.nativeElement.querySelector('.map-title') as HTMLElement;
     expect(title.querySelector('#view-menu-toggle')?.textContent).toContain('Orders');
     expect(title.querySelector('.map-turn-label')?.textContent).toContain('124 D Jan 1813');
@@ -2348,39 +2348,23 @@ describe('App', () => {
     expect(zoom.classList.contains('active')).toBe(false);
     expect(app.visibleRows().length).toBe(40);
 
-    const layoutItem = (): HTMLButtonElement => {
-      (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
-      fixture.detectChanges();
-      return [...fixture.nativeElement.querySelectorAll('.settings-menu button')].find((button) => {
-        const label = (button as HTMLButtonElement).textContent?.trim();
-        return label === 'Use Laptop screen' || label === 'Use Wider Screen';
-      }) as HTMLButtonElement;
-    };
-    let widthToggle = layoutItem();
-    if (widthToggle.textContent?.trim() === 'Use Wider Screen') {
-      widthToggle.click();
-      fixture.detectChanges();
-      widthToggle = layoutItem();
-    }
-    expect(widthToggle.textContent?.trim()).toBe('Use Laptop screen');
-    widthToggle.click();
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
-    widthToggle = layoutItem();
-    expect(widthToggle.textContent?.trim()).toBe('Use Wider Screen');
+    const layoutMenuLabels = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].map(
+      (button) => (button as HTMLButtonElement).textContent?.trim(),
+    );
+    expect(layoutMenuLabels.some((label) => label === 'Use Laptop screen' || label === 'Use Wider Screen')).toBe(false);
     const shell = fixture.nativeElement.querySelector('.app-shell') as HTMLElement;
-    const laptopCellH = Number.parseInt(shell.style.getPropertyValue('--cell-h'), 10);
-    expect(laptopCellH).toBeGreaterThanOrEqual(16);
-    expect(laptopCellH).toBeLessThanOrEqual(21);
-    expect(localStorage.getItem('ausim.board-layout')).toBe('laptop');
-    widthToggle.click();
-    fixture.detectChanges();
-    widthToggle = layoutItem();
-    expect(widthToggle.textContent?.trim()).toBe('Use Laptop screen');
-    expect(localStorage.getItem('ausim.board-layout')).toBe('wide');
+    const cellW = Number.parseFloat(shell.style.getPropertyValue('--cell-w'));
+    expect(cellW).toBeGreaterThanOrEqual(16);
+    if (shell.classList.contains('laptop-layout')) {
+      const laptopCellH = Number.parseInt(shell.style.getPropertyValue('--cell-h'), 10);
+      expect(laptopCellH).toBeGreaterThanOrEqual(16);
+      expect(laptopCellH).toBeLessThanOrEqual(21);
+    }
   });
 
   it('starts Laptop with the sheet closed and remembers Show Header', async () => {
-    localStorage.setItem('ausim.board-layout', 'laptop');
     localStorage.removeItem('ausim.sheet-panel');
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
@@ -2411,7 +2395,6 @@ describe('App', () => {
   });
 
   it('switches army from Settings and keeps the order sentence beside the title', async () => {
-    localStorage.setItem('ausim.board-layout', 'laptop');
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
       onTurnFileSelected(event: Event): Promise<void>;
@@ -2464,9 +2447,10 @@ describe('App', () => {
     expect(menu.textContent).toContain('Select Army A');
     expect(menu.textContent).toContain('Select Army B');
     expect(menu.textContent).toContain('Load Setup');
+    expect(menu.textContent).toContain('Version 0.1');
     expect(menu.textContent).toContain('Esc');
     expect(menu.textContent).toContain('Show Orders');
-    expect(menu.textContent?.includes('Use Laptop screen') || menu.textContent?.includes('Use Wider Screen')).toBe(true);
+    expect(menu.textContent?.includes('Use Laptop screen') || menu.textContent?.includes('Use Wider Screen')).toBe(false);
     expect(menu.textContent).toContain('Height numbers Off');
     expect(menu.textContent).toContain('Load Replay');
     expect(menu.textContent).toContain('Clear All');

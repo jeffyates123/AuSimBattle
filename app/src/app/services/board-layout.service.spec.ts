@@ -13,23 +13,18 @@ describe('BoardLayoutService', () => {
     expect(['Laptop', 'Wide']).toContain(layout.label());
   });
 
-  it('keeps the chosen mode after a toggle', () => {
+  it('follows the window on resize and ignores a stored layout choice', () => {
+    localStorage.setItem('ausim.board-layout', 'laptop');
     const layout = TestBed.inject(BoardLayoutService);
-    const first = layout.label();
-    layout.toggle();
-    expect(layout.label()).not.toBe(first);
-    expect(localStorage.getItem('ausim.board-layout')).toBe(layout.laptop() ? 'laptop' : 'wide');
     layout.syncToWindow();
-    expect(layout.label()).not.toBe(first);
+    const expected = window.innerWidth < 1555 ? 'Laptop' : 'Wide';
+    expect(layout.label()).toBe(expected);
   });
 
-  it('shrinks Wide cells so Help does not cover the board', () => {
+  it('fits cells to the window, including when Help is open', () => {
     const layout = TestBed.inject(BoardLayoutService);
-    if (layout.laptop()) {
-      layout.toggle();
-    }
     const fitted = layout.fittedCellWidth(45);
-    expect(layout.cellWidth(45)).toBe(Math.max(33, fitted));
+    expect(layout.cellWidth(45)).toBe(fitted);
     expect(layout.cellWidth(45, true)).toBe(fitted);
   });
 });

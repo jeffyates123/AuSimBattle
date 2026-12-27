@@ -103,7 +103,7 @@ app-replay .turn-label {
 }
 
 app-replay .glyph.terrain {
-  font-size: 10px;
+  font-size: max(10px, calc(10px * var(--map-scale)));
   letter-spacing: -0.4px;
 }
 

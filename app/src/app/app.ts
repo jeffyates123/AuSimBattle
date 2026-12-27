@@ -30,6 +30,7 @@ import { commanderInfluenceReach, inCommanderInfluence } from './services/comman
 import { blockedSquares, type SightCell } from './services/firing-sight';
 import { HelpService } from './services/help.service';
 import { BoardLayoutService } from './services/board-layout.service';
+import { APP_VERSION } from './app-version';
 import { OrderHelpPanelComponent } from './order-help-panel';
 import {
   additionalChoiceWarning,
@@ -140,14 +141,14 @@ export class App {
   protected turnLoadChoice: { simFiles: string[]; hasDraft: boolean } | null = null;
   protected clearAllPrompt = false;
   protected get fullWidth(): boolean {
-    const fitted = this.layout.fittedCellWidth(this.visibleColumns().length);
-    return this.layout.laptop() ? fitted < 33 : fitted > 33;
+    return true;
   }
   protected statusMessage = '';
   protected warningMessage: string | null = null;
   protected sheetView: 'header' | 'deploy' | 'plan' = 'header';
   protected sheetPanelOpen = true;
   protected settingsMenuOpen = false;
+  protected readonly appVersion = APP_VERSION;
   protected viewMenuOpen = false;
   protected keyboardSettingsOpen = false;
   protected showHeightNumbers = false;
@@ -2557,7 +2558,7 @@ export class App {
     return this.sheetView === 'deploy' ? 'Deploy' : 'Header';
   }
 
-  protected runSettingsAction(action: 'save' | 'loadSim' | 'loadSetup' | 'sheet' | 'loadReplay' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'layout' | 'keyboard'): void {
+  protected runSettingsAction(action: 'save' | 'loadSim' | 'loadSetup' | 'sheet' | 'loadReplay' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'keyboard'): void {
     this.settingsMenuOpen = false;
     if (action === 'save') {
       void this.downloadSimSheet();
@@ -2567,8 +2568,6 @@ export class App {
       this.onArmySelected('Army A');
     } else if (action === 'armyB') {
       this.onArmySelected('Army B');
-    } else if (action === 'layout') {
-      this.toggleFullWidth();
     } else if (action === 'loadSetup') {
       const input = document.getElementById('turnFile') as HTMLInputElement | null;
       if (input) {
@@ -2601,10 +2600,6 @@ export class App {
       return 'Show Orders';
     }
     return this.lastOpenSheetView === 'deploy' ? 'Show Deploy' : 'Show Header';
-  }
-
-  protected layoutToggleLabel(): string {
-    return this.layout.laptop() ? 'Use Wider Screen' : 'Use Laptop screen';
   }
 
   protected hideFedsTitle(): string {
@@ -2705,13 +2700,6 @@ export class App {
     }
   }
 
-  protected toggleFullWidth(): void {
-    this.layout.toggle();
-    this.changeDetector.markForCheck();
-    requestAnimationFrame(() => this.changeDetector.markForCheck());
-    this.queueLaptopRowFit();
-  }
-
   protected boardCellWidth(): number {
     const base = this.layout.cellWidth(this.visibleColumns().length, this.help.on());
     return this.isMapZoomed() ? base * 1.5 : base;
@@ -2719,10 +2707,7 @@ export class App {
 
   protected boardCellHeight(): number {
     if (this.isMapZoomed()) {
-      return 33;
-    }
-    if (!this.layout.laptop()) {
-      return 22;
+      return Math.max(22, Math.round((22 * this.boardCellWidth()) / 33));
     }
     this.queueLaptopRowFit();
     return this.laptopRowHeight;
@@ -2748,11 +2733,7 @@ export class App {
   }
 
   private fitLaptopRowHeight(): void {
-    if (!this.layout.laptop() || this.isMapZoomed() || typeof document === 'undefined') {
-      if (this.laptopRowHeight !== 21) {
-        this.laptopRowHeight = 21;
-        this.changeDetector.markForCheck();
-      }
+    if (this.isMapZoomed() || typeof document === 'undefined') {
       return;
     }
     const frame = document.querySelector('.map-frame') as HTMLElement | null;
@@ -2779,7 +2760,7 @@ export class App {
       parseFloat(shellStyle.paddingBottom) -
       2;
     const fitted = Math.floor(available / rows);
-    const next = Math.max(16, Math.min(21, fitted));
+    const next = Math.max(16, fitted);
     if (next !== this.laptopRowHeight) {
       this.laptopRowHeight = next;
       this.changeDetector.markForCheck();

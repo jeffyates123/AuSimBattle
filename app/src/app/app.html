@@ -302,6 +302,7 @@
               </button>
               @if (settingsMenuOpen) {
                 <div class="settings-menu" role="menu" aria-label="Settings">
+                  <p class="settings-hint">Version {{ appVersion }}</p>
                   <p class="settings-hint">Esc</p>
                   @if (selectedArmy && parsedTurn?.armies.length) {
                     <button type="button" class="session-action" role="menuitem" [disabled]="!canExport() || exporting" (click)="runSettingsAction('save')">
@@ -322,13 +323,6 @@
                     [title]="sheetPanelOpen ? 'Show Orders' : sheetToggleLabel()"
                     (click)="runSettingsAction('sheet')"
                   >{{ sheetToggleLabel() }}</button>
-                  <button
-                    type="button"
-                    class="session-action"
-                    role="menuitem"
-                    [title]="layoutToggleLabel()"
-                    (click)="runSettingsAction('layout')"
-                  >{{ layoutToggleLabel() }}</button>
                   <button
                     type="button"
                     class="session-action"

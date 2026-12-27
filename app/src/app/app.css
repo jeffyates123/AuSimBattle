@@ -28,6 +28,7 @@
 
 .app-shell {
   --cols: 45;
+  --map-scale: max(1, min(calc(var(--cell-w) / 33px), calc(var(--cell-h) / 22px)));
   --board-w: calc(var(--axis-w) + (var(--cell-w) * var(--cols)) + 2px);
   display: flex;
   flex-direction: column;
@@ -51,6 +52,7 @@
   width: 100%;
 }
 
+.app-shell,
 .app-shell.laptop-layout {
   height: 100vh;
   max-height: 100vh;
@@ -58,12 +60,16 @@
   padding-bottom: 4px;
 }
 
+.app-shell .board-column,
 .app-shell.laptop-layout .board-column {
-  gap: 4px;
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
   height: 100%;
+}
+
+.app-shell.laptop-layout .board-column {
+  gap: 4px;
 }
 
 .app-shell.help-open {
@@ -1041,10 +1047,12 @@ span.chip-mode-value {
   max-width: 100%;
 }
 
+.app-shell .sheet-head,
 .app-shell.laptop-layout .sheet-head {
   flex-shrink: 0;
 }
 
+.app-shell .map.panel,
 .app-shell.laptop-layout .map.panel {
   display: flex;
   flex-direction: column;
@@ -1054,6 +1062,7 @@ span.chip-mode-value {
   overflow: visible;
 }
 
+.app-shell .map-frame,
 .app-shell.laptop-layout .map-frame {
   flex: 1 1 auto;
   min-height: 0;
@@ -1363,7 +1372,7 @@ span.chip-mode-value {
   width: var(--cell-w);
   height: var(--cell-h);
   color: #fff;
-  font-size: 9px;
+  font-size: max(9px, calc(9px * var(--map-scale)));
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -1419,7 +1428,7 @@ span.chip-mode-value {
 }
 
 .glyph {
-  font-size: 12px;
+  font-size: max(12px, calc(12px * var(--map-scale)));
   font-weight: 700;
   line-height: 1;
   color: #111;
@@ -1487,12 +1496,12 @@ span.chip-mode-value {
 
 .commander-stars i {
   position: absolute;
-  width: 9px;
-  height: 9px;
+  width: max(9px, calc(9px * var(--map-scale)));
+  height: max(9px, calc(9px * var(--map-scale)));
   color: #1a1204;
-  font-size: 9px;
+  font-size: max(9px, calc(9px * var(--map-scale)));
   font-style: normal;
-  line-height: 9px;
+  line-height: 1;
   text-align: center;
   text-shadow: 0 0 2px #fffde7, 0 0 1px #fff, 0 0 2px #000;
 }
@@ -1542,11 +1551,11 @@ span.chip-mode-value {
 }
 
 .cell-chips.stacked .chip-text {
-  font-size: 7px;
+  font-size: max(7px, calc(7px * var(--map-scale)));
 }
 
 .cell-chips.stacked .chip-text.wide {
-  font-size: 6px;
+  font-size: max(6px, calc(6px * var(--map-scale)));
 }
 
 .unit-card {
@@ -1766,13 +1775,6 @@ span.chip-mode-value {
   height: 100%;
 }
 
-.app-shell.zoomed .chip-text {
-  font-size: 16px;
-}
-
-.app-shell.zoomed .chip-text.wide {
-  font-size: 11px;
-}
 
 .unit-card.army-a-chip {
   background: #c62828;
@@ -1801,13 +1803,13 @@ span.chip-mode-value {
 }
 
 .chip-text {
-  font-size: 10px;
+  font-size: max(10px, calc(10px * var(--map-scale)));
   font-weight: 700;
   line-height: 1;
 }
 
 .chip-text.wide {
-  font-size: 8px;
+  font-size: max(8px, calc(8px * var(--map-scale)));
 }
 
 .error {

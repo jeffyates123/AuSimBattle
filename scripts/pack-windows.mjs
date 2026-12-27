@@ -113,10 +113,18 @@ function downloadFile(url, outputPath) {
   });
 }
 
+async function readAppVersion() {
+  const text = await readFile(path.join(appDir, 'src', 'app', 'app-version.ts'), 'utf8');
+  const match = text.match(/APP_VERSION = '([^']+)'/);
+  return match?.[1] ?? '0.1';
+}
+
 async function writeUpdateNote() {
   const launcherText = await readFile(launcherSource, 'utf8');
   const note = [
     'AuSimBattle Windows package',
+    '',
+    `Version ${await readAppVersion()}`,
     '',
     'Run "Start AuSim.bat" to launch AuSim in Chrome.',
     '',

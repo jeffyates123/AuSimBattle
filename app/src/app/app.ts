@@ -149,7 +149,20 @@ export class App {
   protected sheetPanelOpen = true;
   protected settingsMenuOpen = false;
   protected viewMenuOpen = false;
+  protected keyboardSettingsOpen = false;
   protected showHeightNumbers = false;
+  protected readonly keyboardSettings = [
+    { keys: 'Esc', does: 'Cancel a follow pick, map paint, or zoom pick. Close the view menu or Settings. Close Keyboard settings. Otherwise open Settings.' },
+    { keys: 'Ctrl+Z', does: 'Undo the last order change.' },
+    { keys: 'Ctrl+Y', does: 'Redo the last undo.' },
+    { keys: 'Ctrl+C', does: 'Copy the selected own federation orders.' },
+    { keys: 'Ctrl+V', does: 'Paste copied orders onto the selected federation or federations.' },
+    { keys: 'Shift', does: 'Hold to preview a tray range, a map deploy box, or a map select box.' },
+    { keys: 'Shift-click', does: 'Select a tray range or a map box.' },
+    { keys: 'Ctrl-click', does: 'Add or remove one own federation from the selection.' },
+    { keys: 'Double-click', does: 'Remove a federation from the map.' },
+    { keys: 'Right-click', does: 'Open federation or paint settings. On an editable order button, clear that value.' },
+  ] as const;
   private readonly heightNumbersStorageKey = 'ausim.show-height-numbers';
   private inspectedSquare: { x: number; y: number } | null = null;
   private laptopRowHeight = 21;
@@ -158,7 +171,7 @@ export class App {
   private readonly sheetPanelStorageKey = 'ausim.sheet-panel';
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
   protected rangeOn = false;
-  protected tipsOn = true;
+  protected tipsOn = false;
   protected cmdOn = true;
   protected errorsOn = false;
   private undoStacks: Record<ArmySide, OrderPlanSnapshot[]> = { A: [], B: [] };
@@ -897,6 +910,30 @@ export class App {
     this.openChipModeMenu(unitId);
   }
 
+  protected canAttachGeneral(): boolean {
+    if (this.chipModeMenu?.group || this.chipModeMenu?.paint) {
+      return false;
+    }
+    const unitId = this.chipModeMenu?.unitId;
+    return !!unitId && this.placements.has(unitId) && this.sheetFedNo.has(unitId);
+  }
+
+  protected attachGeneralToFederation(): void {
+    const unitId = this.chipModeMenu?.unitId;
+    this.chipModeMenu = null;
+    if (!unitId || !this.header || !this.placements.has(unitId)) {
+      return;
+    }
+    this.ensureSheetNumbersForPlaced();
+    const fedNo = this.sheetFedNo.get(unitId);
+    if (fedNo === undefined) {
+      return;
+    }
+    this.header.generalFederation = fedNo;
+    this.saveHeaderDraft();
+    this.changeDetector.markForCheck();
+  }
+
   protected boardRemovalLabel(): string | null {
     if (this.chipModeMenu?.group) {
       return null;
@@ -960,7 +997,7 @@ export class App {
     mode: (typeof this.chipDisplayModes)[number]['value'],
   ): string {
     if (this.isArmyChipMode(mode)) {
-      return this.armyChipText(unit, mode);
+      return this.armyChipText(unit, mode, kind);
     }
     if (mode === 'fedNo') {
       return this.fedNoLabel(unit.id, kind);
@@ -2520,7 +2557,7 @@ export class App {
     return this.sheetView === 'deploy' ? 'Deploy' : 'Header';
   }
 
-  protected runSettingsAction(action: 'save' | 'loadSim' | 'loadSetup' | 'sheet' | 'loadReplay' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'layout'): void {
+  protected runSettingsAction(action: 'save' | 'loadSim' | 'loadSetup' | 'sheet' | 'loadReplay' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'layout' | 'keyboard'): void {
     this.settingsMenuOpen = false;
     if (action === 'save') {
       void this.downloadSimSheet();
@@ -2546,10 +2583,42 @@ export class App {
       }
     } else if (action === 'replay') {
       this.openReplay();
+    } else if (action === 'keyboard') {
+      this.keyboardSettingsOpen = true;
     } else {
       this.askClearAll();
     }
     this.changeDetector.markForCheck();
+  }
+
+  protected closeKeyboardSettings(): void {
+    this.keyboardSettingsOpen = false;
+    this.changeDetector.markForCheck();
+  }
+
+  protected sheetToggleLabel(): string {
+    if (this.sheetPanelOpen) {
+      return 'Show Orders';
+    }
+    return this.lastOpenSheetView === 'deploy' ? 'Show Deploy' : 'Show Header';
+  }
+
+  protected layoutToggleLabel(): string {
+    return this.layout.laptop() ? 'Use Wider Screen' : 'Use Laptop screen';
+  }
+
+  protected hideFedsTitle(): string {
+    if (this.fedsHidden) {
+      return 'Show federations on the battle field';
+    }
+    if (!this.showHeightNumbers) {
+      return 'Hide federations to see the terrain. Height numbers stay off until Settings turns them on.';
+    }
+    return 'Hide federations to see the terrain';
+  }
+
+  protected chipModeFullName(): string {
+    return this.chipDisplayModes.find((item) => item.value === this.chipDisplayMode)?.label ?? this.chipDisplayMode;
   }
 
   private settingsMenuBlocked(): boolean {
@@ -2567,7 +2636,8 @@ export class App {
       this.clearAllPrompt ||
       this.simFileChoices ||
       this.warningMessage ||
-      this.entrenchmentWarning
+      this.entrenchmentWarning ||
+      this.keyboardSettingsOpen
     );
   }
 
@@ -3277,7 +3347,7 @@ export class App {
   }
 
   protected heightNumbersLabel(): string {
-    return this.showHeightNumbers ? 'Show height number On' : 'Show height number Off';
+    return this.showHeightNumbers ? 'Height numbers On' : 'Height numbers Off';
   }
 
   protected toggleHeightNumbers(): void {
@@ -4239,7 +4309,7 @@ export class App {
   protected chipText(unit: FederationUnit): string {
     const kind: 'own' | 'enemy' = this.isOwnUnit(unit) ? 'own' : 'enemy';
     if (this.isArmyChipMode(this.chipLabelMode)) {
-      return this.armyChipText(unit, this.chipLabelMode);
+      return this.armyChipText(unit, this.chipLabelMode, kind);
     }
     if (this.chipLabelMode === 'fedNo') {
       return this.fedNoLabel(unit.id, kind);
@@ -4279,11 +4349,30 @@ export class App {
     }
   }
 
-  private armyChipText(unit: FederationUnit, mode: ArmyChipMode): string {
+  private armyChipText(unit: FederationUnit, mode: ArmyChipMode, kind: 'own' | 'enemy' = this.isOwnUnit(unit) ? 'own' : 'enemy'): string {
     if (mode === 'shortName') {
       return unit.troopCode;
     }
-    return unit.effectiveness === null ? '' : String(Math.round(unit.effectiveness));
+    if (unit.effectiveness === null) {
+      return '';
+    }
+    const uplift = this.commandEfUplift(unit, kind);
+    const total = String(Math.round(unit.effectiveness) + uplift);
+    return uplift ? `${total}*` : total;
+  }
+
+  private commandEfUplift(unit: FederationUnit, kind: 'own' | 'enemy'): number {
+    if (!this.cmdOn || kind !== 'own') {
+      return 0;
+    }
+    const commanderId = this.commanderUnitId();
+    const comc = this.parsedTurn?.commanderComc ?? null;
+    const origin = commanderId === null ? undefined : this.placements.get(commanderId);
+    const coord = this.displayedOwnCoordinate(unit);
+    if (!origin || !coord || comc === null || !this.selectedArmySide || commanderId === unit.id) {
+      return 0;
+    }
+    return inCommanderInfluence(origin, coord.x, coord.y, commanderInfluenceReach(comc), this.selectedArmySide) ? 1 : 0;
   }
 
   protected valueActionType(): string {
@@ -5285,12 +5374,12 @@ export class App {
   protected orderIntentLine(): string {
     const unitId = this.highlightedFederationId;
     if (unitId === null) {
-      return this.squareInspectLine() ?? 'Selected federation: none';
+      return this.squareInspectLine() ?? this.chipModeFullName();
     }
     const kind = this.highlightedFederationKind;
     const unit = this.federationUnit(unitId, kind);
     if (!unit) {
-      return this.squareInspectLine() ?? 'Selected federation: none';
+      return this.squareInspectLine() ?? this.chipModeFullName();
     }
     const row = kind === 'own' ? this.orderRowFor(unit.id) : this.enemyOrderRowFor(unit.id);
     const armyName = kind === 'own' ? this.selectedArmy?.name : this.enemyArmy?.name;
@@ -5339,9 +5428,10 @@ export class App {
       return null;
     }
     const terrain = this.terrainInspectName(cell);
-    return terrain
-      ? `Coordinate ${square.x}/${square.y}, Height: ${cell.height}, ${terrain}`
-      : `Coordinate ${square.x}/${square.y}, Height: ${cell.height}`;
+    const line = terrain
+      ? `Coordinate: ${square.x}/${square.y}, Height: ${cell.height}, ${terrain}`
+      : `Coordinate: ${square.x}/${square.y}, Height: ${cell.height}`;
+    return `${line}. Right-click for settings`;
   }
 
   private terrainInspectName(cell: MapCell): string | null {
@@ -6596,6 +6686,10 @@ export class App {
       this.clearZoomPick();
       this.statusMessage = 'Zoom cancelled.';
       this.changeDetector.markForCheck();
+      return;
+    }
+    if (event.key === 'Escape' && event.type === 'keydown' && this.keyboardSettingsOpen) {
+      this.closeKeyboardSettings();
       return;
     }
     if (event.key === 'Escape' && event.type === 'keydown' && this.parsedTurn && this.header) {

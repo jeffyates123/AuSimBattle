@@ -200,6 +200,60 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.commander-influence-boundary')).toBeNull();
   });
 
+  it('attaches the general from a single federation menu and shows command EF uplift', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      onChipContextMenu(event: MouseEvent, unitId: number, kind: 'own'): void;
+      attachGeneralToFederation(): void;
+      canAttachGeneral(): boolean;
+      selectChipMode(mode: 'experience'): void;
+      hoverFed(unit: { id: number; troopCode: string }, kind: 'own', event: MouseEvent): void;
+      toggleTips(): void;
+      chipText(unit: { id: number; troopCode: string; effectiveness: number | null }): string;
+      header: { generalFederation: number | null } | null;
+      selectedArmy: { units: Array<{ id: number; troopCode: string; effectiveness: number | null }> } | null;
+      sheetFedNo: Map<number, number>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    const click = new MouseEvent('click');
+    app.onPaletteUnitClick(click, 9);
+    app.onCellClick(click, 11, 1);
+    app.onPaletteUnitClick(click, 1);
+    app.onCellClick(click, 11, 2);
+    fixture.detectChanges();
+
+    app.onChipContextMenu(new MouseEvent('contextmenu'), 9, 'own');
+    fixture.detectChanges();
+    expect(app.canAttachGeneral()).toBe(true);
+    expect(fixture.nativeElement.textContent).toContain('Attach General to this Federation');
+    app.attachGeneralToFederation();
+    fixture.detectChanges();
+    expect(app.header?.generalFederation).toBe(app.sheetFedNo.get(9));
+    expect(fixture.nativeElement.querySelector('.commander-stars')).toBeTruthy();
+
+    app.selectChipMode('experience');
+    fixture.detectChanges();
+    const commander = app.selectedArmy!.units.find((unit) => unit.id === 9)!;
+    const influenced = app.selectedArmy!.units.find((unit) => unit.id === 1)!;
+    expect(app.chipText(commander)).toBe(String(Math.round(commander.effectiveness ?? 0)));
+    expect(app.chipText(influenced)).toBe(`${Math.round(influenced.effectiveness ?? 0) + 1}*`);
+
+    app.toggleTips();
+    app.hoverFed(influenced, 'own', new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.unit-tip')?.textContent).toContain(`${Math.round(influenced.effectiveness ?? 0) + 1}*`);
+    expect(fixture.nativeElement.querySelector('.unit-tip')?.textContent).not.toContain('+1');
+  });
+
   it('edits a start-attack value and paints it onto empty federations', async () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
@@ -1928,7 +1982,9 @@ describe('App', () => {
     const tips = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
     ) as HTMLButtonElement;
-    expect(tips?.classList.contains('active')).toBe(true);
+    expect(tips?.classList.contains('active')).toBe(false);
+    tips.click();
+    replayFixture.detectChanges();
     const replayView = replayFixture.componentInstance as unknown as {
       frames: Array<{ units: Array<{ side: string; id: number; x: number; y: number; men: number }> }>;
       hoverUnit(unit: { side: string; id: number; x: number; y: number }, event: MouseEvent): void;
@@ -2015,6 +2071,17 @@ describe('App', () => {
     if (marked) {
       expect(replay.cellLabel(marked)).not.toBe(marked.token);
     }
+    const open = cells.find((cell) => cell.feature === 'open');
+    expect(open).toBeTruthy();
+    expect(replay.cellLabel(open!)).toBe('');
+    localStorage.setItem('ausim.show-height-numbers', 'on');
+    const replayOn = TestBed.createComponent(ReplayComponent).componentInstance as unknown as {
+      cellLabel(cell: { feature: string; height: number; token: string }): string;
+      showHeightNumbers: boolean;
+    };
+    expect(replayOn.showHeightNumbers).toBe(true);
+    expect(replayOn.cellLabel({ feature: 'open', height: 3, token: '.3' })).toBe('3');
+    expect(replayOn.cellLabel({ feature: 'woods', height: 6, token: 'W6' })).toBe('W6');
   });
 
   it('keeps the replay switch greyed out when the next results turn is missing', async () => {
@@ -2203,7 +2270,7 @@ describe('App', () => {
     fixture.detectChanges();
     const menuLabels = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
     expect(menuLabels).toContain('Clear All');
-    expect(menuLabels.some((label) => label === 'Laptop screen' || label === 'Wider Screen')).toBe(true);
+    expect(menuLabels.some((label) => label === 'Use Laptop screen' || label === 'Use Wider Screen')).toBe(true);
     const title = fixture.nativeElement.querySelector('.map-title') as HTMLElement;
     expect(title.querySelector('#view-menu-toggle')?.textContent).toContain('Orders');
     expect(title.querySelector('.map-turn-label')?.textContent).toContain('124 D Jan 1813');
@@ -2213,18 +2280,22 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.deploy-heading .header-actions')?.textContent).toContain('Clear All');
     expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).toContain('Clear All');
     const sheetToggle = fixture.nativeElement.querySelector('.sheet-toggle') as HTMLButtonElement;
-    if (sheetToggle.textContent?.includes('Show sheet')) {
+    if (sheetToggle.textContent?.includes('Show Header') || sheetToggle.textContent?.includes('Show Deploy')) {
       sheetToggle.click();
       fixture.detectChanges();
       (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
       fixture.detectChanges();
     }
-    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Hide sheet');
+    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Show Orders');
 
     const unit = app.selectedArmy!.units.find((item) => item.id === 9)!;
     const click = new MouseEvent('click');
     app.onPaletteUnitClick(click, unit.id);
     app.onCellClick(click, 11, 1);
+    const tipsOn = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips') as HTMLButtonElement;
+    expect(tipsOn.getAttribute('aria-pressed')).toBe('false');
+    tipsOn.click();
+    fixture.detectChanges();
     app.hoverFed(unit, 'own', new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
     fixture.detectChanges();
 
@@ -2282,20 +2353,20 @@ describe('App', () => {
       fixture.detectChanges();
       return [...fixture.nativeElement.querySelectorAll('.settings-menu button')].find((button) => {
         const label = (button as HTMLButtonElement).textContent?.trim();
-        return label === 'Laptop screen' || label === 'Wider Screen';
+        return label === 'Use Laptop screen' || label === 'Use Wider Screen';
       }) as HTMLButtonElement;
     };
     let widthToggle = layoutItem();
-    if (widthToggle.textContent?.trim() === 'Laptop screen') {
+    if (widthToggle.textContent?.trim() === 'Use Wider Screen') {
       widthToggle.click();
       fixture.detectChanges();
+      widthToggle = layoutItem();
     }
-    widthToggle = layoutItem();
-    expect(widthToggle.textContent?.trim()).toBe('Wider Screen');
+    expect(widthToggle.textContent?.trim()).toBe('Use Laptop screen');
     widthToggle.click();
     fixture.detectChanges();
     widthToggle = layoutItem();
-    expect(widthToggle.textContent?.trim()).toBe('Laptop screen');
+    expect(widthToggle.textContent?.trim()).toBe('Use Wider Screen');
     const shell = fixture.nativeElement.querySelector('.app-shell') as HTMLElement;
     const laptopCellH = Number.parseInt(shell.style.getPropertyValue('--cell-h'), 10);
     expect(laptopCellH).toBeGreaterThanOrEqual(16);
@@ -2304,11 +2375,11 @@ describe('App', () => {
     widthToggle.click();
     fixture.detectChanges();
     widthToggle = layoutItem();
-    expect(widthToggle.textContent?.trim()).toBe('Wider Screen');
+    expect(widthToggle.textContent?.trim()).toBe('Use Laptop screen');
     expect(localStorage.getItem('ausim.board-layout')).toBe('wide');
   });
 
-  it('starts Laptop with the sheet closed and remembers Show sheet', async () => {
+  it('starts Laptop with the sheet closed and remembers Show Header', async () => {
     localStorage.setItem('ausim.board-layout', 'laptop');
     localStorage.removeItem('ausim.sheet-panel');
     const fixture = TestBed.createComponent(App);
@@ -2327,14 +2398,14 @@ describe('App', () => {
     (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     const sheetToggle = fixture.nativeElement.querySelector('.sheet-toggle') as HTMLButtonElement;
-    expect(sheetToggle.textContent).toContain('Show sheet');
+    expect(sheetToggle.textContent).toContain('Show Header');
     expect(fixture.nativeElement.querySelector('.sheet-fields')).toBeNull();
     expect(fixture.nativeElement.querySelector('#view-menu-toggle')?.textContent).toContain('Orders');
     sheetToggle.click();
     fixture.detectChanges();
     (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Hide sheet');
+    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Show Orders');
     expect(fixture.nativeElement.querySelector('.sheet-fields')).toBeTruthy();
     expect(localStorage.getItem('ausim.sheet-panel')).toBe('open');
   });
@@ -2365,7 +2436,7 @@ describe('App', () => {
     expect(app.selectedArmySide).toBe('B');
     expect(fixture.nativeElement.querySelector('.settings-menu')).toBeNull();
     expect(fixture.nativeElement.querySelector('.deploy-tabs .app-title')?.textContent).toContain('Austerlitz Simulated Battle Planner');
-    expect(fixture.nativeElement.querySelector('.deploy-heading .order-intent')?.textContent).toContain('Selected federation: none');
+    expect(fixture.nativeElement.querySelector('.deploy-heading .order-intent')?.textContent).toContain('Type');
     expect(fixture.nativeElement.querySelector('.map-heading .order-intent')).toBeNull();
     expect(fixture.nativeElement.querySelector('.map.panel > .order-intent')).toBeNull();
   });
@@ -2393,11 +2464,13 @@ describe('App', () => {
     expect(menu.textContent).toContain('Select Army A');
     expect(menu.textContent).toContain('Select Army B');
     expect(menu.textContent).toContain('Load Setup');
-    expect(menu.textContent).toContain('Hide sheet');
-    expect(menu.textContent?.includes('Laptop screen') || menu.textContent?.includes('Wider Screen')).toBe(true);
-    expect(menu.textContent).toContain('Show height number Off');
+    expect(menu.textContent).toContain('Esc');
+    expect(menu.textContent).toContain('Show Orders');
+    expect(menu.textContent?.includes('Use Laptop screen') || menu.textContent?.includes('Use Wider Screen')).toBe(true);
+    expect(menu.textContent).toContain('Height numbers Off');
     expect(menu.textContent).toContain('Load Replay');
     expect(menu.textContent).toContain('Clear All');
+    expect(menu.textContent).toContain('Keyboard settings');
 
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
@@ -2430,16 +2503,16 @@ describe('App', () => {
     (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     const heightToggle = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].find((button) =>
-      (button as HTMLButtonElement).textContent?.includes('Show height number'),
+      (button as HTMLButtonElement).textContent?.includes('Height numbers'),
     ) as HTMLButtonElement;
-    expect(heightToggle.textContent?.trim()).toBe('Show height number Off');
+    expect(heightToggle.textContent?.trim()).toBe('Height numbers Off');
     heightToggle.click();
     fixture.detectChanges();
     expect(app.showHeightNumbers).toBe(true);
     expect(app.cellLabel({ feature: 'open', height: 2, token: '.2' })).toBe('2');
     expect(app.cellLabel({ feature: 'woods', height: 6, token: 'W6' })).toBe('W6');
     expect(localStorage.getItem('ausim.show-height-numbers')).toBe('on');
-    expect(fixture.nativeElement.querySelector('.settings-menu')?.textContent).toContain('Show height number On');
+    expect(fixture.nativeElement.querySelector('.settings-menu')?.textContent).toContain('Height numbers On');
   });
 
   it('opens Orders without the header fields or deploy tray', async () => {
@@ -2465,7 +2538,7 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.sheet-toggle')).toBeNull();
     (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Show sheet');
+    expect(fixture.nativeElement.querySelector('.sheet-toggle')?.textContent).toContain('Show Header');
 
     openSheetChoice(fixture, '#deploy-tab');
     expect(fixture.nativeElement.querySelector('.deploy-heading .placed-count')).toBeNull();
@@ -2507,12 +2580,53 @@ describe('App', () => {
     expect(bush).toBeTruthy();
     app.onCellClick(new MouseEvent('click'), emptyOpen!.x, emptyOpen!.y);
     fixture.detectChanges();
-    expect(app.orderIntentLine()).toBe(`Coordinate ${emptyOpen!.x}/${emptyOpen!.y}, Height: ${emptyOpen!.height}`);
-    expect(fixture.nativeElement.querySelector('.order-intent')?.textContent).toContain('Coordinate');
+    expect(app.orderIntentLine()).toBe(`Coordinate: ${emptyOpen!.x}/${emptyOpen!.y}, Height: ${emptyOpen!.height}. Right-click for settings`);
+    expect(fixture.nativeElement.querySelector('.order-intent')?.textContent).toContain('Coordinate:');
 
     app.onCellClick(new MouseEvent('click'), bush!.x, bush!.y);
     fixture.detectChanges();
-    expect(app.orderIntentLine()).toBe(`Coordinate ${bush!.x}/${bush!.y}, Height: ${bush!.height}, bushes`);
+    expect(app.orderIntentLine()).toBe(`Coordinate: ${bush!.x}/${bush!.y}, Height: ${bush!.height}, bushes. Right-click for settings`);
+  });
+
+  it('marks the current view and opens Keyboard settings from the Settings menu', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onDeployPreviewKey(event: KeyboardEvent): void;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('#view-menu-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#header-tab')?.classList.contains('active')).toBe(true);
+    (fixture.nativeElement.querySelector('#view-menu-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    openSheetChoice(fixture, '#plan-tab');
+    (fixture.nativeElement.querySelector('#view-menu-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#plan-tab')?.classList.contains('active')).toBe(true);
+    (fixture.nativeElement.querySelector('#view-menu-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const keyboardItem = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].find((button) =>
+      (button as HTMLButtonElement).textContent?.includes('Keyboard settings'),
+    ) as HTMLButtonElement;
+    keyboardItem.click();
+    fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('.keyboard-settings') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain('Ctrl+Z');
+    expect(dialog.textContent).toContain('Right-click');
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Escape' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.keyboard-settings')).toBeNull();
   });
 
   it('shows order help for the clicked federation only while Help is on', async () => {

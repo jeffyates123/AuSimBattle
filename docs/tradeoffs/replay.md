@@ -14,7 +14,7 @@ When a results file holds more than one battle, the screen asks which battle to 
 
 Chips use the same army colours and troop tints as the planner. **No**, **Ty**, **EF**, **Ord**, and **Form** change the chip text. Flight prints as flight.
 
-**Hide**, **Tips**, **Help**, and **RG** match the planner where the replay can support them. Combat marks show who is firing, who is fired on, and who is in hand-to-hand, either for the hovered federation or for every federation.
+**Hide**, **Tips**, **Help**, and **RG** match the planner where the replay can support them. **Tips** starts off. Combat marks show who is firing, who is fired on, and who is in hand-to-hand, either for the hovered federation or for every federation. Height numbers follow the planner setting. With numbers off, open squares show no digit and feature squares show only the terrain letter.
 
 ## Range and march
 

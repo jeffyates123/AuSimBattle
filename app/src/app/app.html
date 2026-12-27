@@ -137,6 +137,9 @@
         @for (mode of chipSettingModes; track mode.value) {
           <button type="button" class="sim-choice" (click)="chooseChipModeMenu(mode.value)">{{ mode.label }}</button>
         }
+        @if (canAttachGeneral()) {
+          <button type="button" class="sim-choice" (click)="attachGeneralToFederation()">Attach General to this Federation</button>
+        }
         @if (boardRemovalLabel(); as removalLabel) {
           <button type="button" class="sim-choice" (click)="removeFederationFromMenu()">{{ removalLabel }}</button>
         }
@@ -216,6 +219,22 @@
       </div>
     </div>
   }
+  @if (keyboardSettingsOpen) {
+    <div class="warning-backdrop">
+      <div class="warning-dialog keyboard-settings" role="dialog" aria-label="Keyboard settings">
+        <p>Keyboard settings</p>
+        <dl>
+          @for (item of keyboardSettings; track item.keys) {
+            <dt>{{ item.keys }}</dt>
+            <dd>{{ item.does }}</dd>
+          }
+        </dl>
+        <div class="warning-actions">
+          <button type="button" (click)="closeKeyboardSettings()">Close</button>
+        </div>
+      </div>
+    </div>
+  }
   <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
   <input #replayFile id="replayFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onReplayFileSelected($event)" hidden />
   <input #simFile id="simFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="onSimFileSelected($event)" hidden />
@@ -283,6 +302,7 @@
               </button>
               @if (settingsMenuOpen) {
                 <div class="settings-menu" role="menu" aria-label="Settings">
+                  <p class="settings-hint">Esc</p>
                   @if (selectedArmy && parsedTurn?.armies.length) {
                     <button type="button" class="session-action" role="menuitem" [disabled]="!canExport() || exporting" (click)="runSettingsAction('save')">
                       {{ exporting ? 'Saving...' : 'Save SIM' }}
@@ -299,16 +319,16 @@
                     class="session-action sheet-toggle"
                     role="menuitem"
                     [attr.aria-expanded]="sheetPanelOpen"
-                    [title]="sheetPanelOpen ? 'Hide the header and deploy panel' : 'Show the header and deploy panel'"
+                    [title]="sheetPanelOpen ? 'Show Orders' : sheetToggleLabel()"
                     (click)="runSettingsAction('sheet')"
-                  >{{ sheetPanelOpen ? 'Hide sheet' : 'Show sheet' }}</button>
+                  >{{ sheetToggleLabel() }}</button>
                   <button
                     type="button"
                     class="session-action"
                     role="menuitem"
-                    [title]="layout.laptop() ? 'Switch to the Wider Screen layout' : 'Switch to the Laptop screen layout'"
+                    [title]="layoutToggleLabel()"
                     (click)="runSettingsAction('layout')"
-                  >{{ layout.laptop() ? 'Laptop screen' : 'Wider Screen' }}</button>
+                  >{{ layoutToggleLabel() }}</button>
                   <button
                     type="button"
                     class="session-action"
@@ -330,6 +350,7 @@
                   @if (selectedArmy && parsedTurn?.armies.length) {
                     <button type="button" class="session-action" role="menuitem" (click)="runSettingsAction('clear')">Clear All</button>
                   }
+                  <button type="button" class="session-action" role="menuitem" title="Show what the keys do" (click)="runSettingsAction('keyboard')">Keyboard settings</button>
                 </div>
               }
             </div>
@@ -360,9 +381,9 @@
             ><span>{{ sheetViewLabel() }}</span><span class="view-menu-caret" aria-hidden="true"></span></button>
             @if (viewMenuOpen) {
               <div class="view-menu" role="menu" aria-label="Sheet view">
-                <button type="button" id="header-tab" class="view-menu-item" role="menuitem" (click)="chooseSheetView('header')">Header</button>
-                <button type="button" id="deploy-tab" class="view-menu-item" role="menuitem" (click)="chooseSheetView('deploy')">Deploy</button>
-                <button type="button" id="plan-tab" class="view-menu-item" role="menuitem" (click)="chooseSheetView('plan')">Orders</button>
+                <button type="button" id="header-tab" class="view-menu-item" role="menuitem" [class.active]="sheetViewLabel() === 'Header'" [attr.aria-current]="sheetViewLabel() === 'Header' ? 'true' : null" (click)="chooseSheetView('header')">Header</button>
+                <button type="button" id="deploy-tab" class="view-menu-item" role="menuitem" [class.active]="sheetViewLabel() === 'Deploy'" [attr.aria-current]="sheetViewLabel() === 'Deploy' ? 'true' : null" (click)="chooseSheetView('deploy')">Deploy</button>
+                <button type="button" id="plan-tab" class="view-menu-item" role="menuitem" [class.active]="sheetViewLabel() === 'Orders'" [attr.aria-current]="sheetViewLabel() === 'Orders' ? 'true' : null" (click)="chooseSheetView('plan')">Orders</button>
               </div>
             }
           </div>
@@ -377,7 +398,7 @@
                 type="button"
                 [class.active]="fedsHidden"
                 [attr.aria-pressed]="fedsHidden"
-                [title]="fedsHidden ? 'Show federations on the battle field' : 'Hide federations to see the terrain'"
+                [title]="hideFedsTitle()"
                 (click)="toggleFedsHidden()"
               >{{ fedsHidden ? 'Show' : 'Hide' }}</button>
               <button

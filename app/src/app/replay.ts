@@ -44,7 +44,8 @@ export class ReplayComponent implements OnDestroy {
   protected fedsHidden = false;
   protected combatView: 'fed' | 'all' = 'fed';
   protected rangeOn = false;
-  protected tipsOn = true;
+  protected tipsOn = false;
+  protected showHeightNumbers = false;
   protected hovered: ReplayUnit | null = null;
   protected helpUnit: ReplayUnit | null = null;
   protected tipLeft = 0;
@@ -80,6 +81,7 @@ export class ReplayComponent implements OnDestroy {
     protected readonly layout: BoardLayoutService,
   ) {
     this.layout.syncToWindow();
+    this.showHeightNumbers = this.readShowHeightNumbers();
     this.launch = this.handoff.launch;
     if (!this.launch && this.handoff.setupText) {
       this.launch = this.readSetupLaunch(this.handoff.setupText);
@@ -888,7 +890,18 @@ export class ReplayComponent implements OnDestroy {
       return '';
     }
     const feature = cell.feature === 'open' ? '' : cell.token[0];
+    if (!this.showHeightNumbers) {
+      return feature;
+    }
     return feature ? `${feature}${cell.height}` : String(cell.height);
+  }
+
+  private readShowHeightNumbers(): boolean {
+    try {
+      return localStorage.getItem('ausim.show-height-numbers') === 'on';
+    } catch {
+      return false;
+    }
   }
 
   protected glyphIsLight(height: number): boolean {

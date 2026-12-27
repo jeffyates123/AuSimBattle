@@ -200,7 +200,7 @@
                     }
                   </div>
                 } @else {
-                  <span class="glyph" [class.terrain]="cellLabel(cell).length > 1" [class.light]="glyphIsLight(cell.height)">{{ cellLabel(cell) }}</span>
+                  <span class="glyph" [class.terrain]="cell.feature !== 'open' && !!cellLabel(cell)" [class.light]="glyphIsLight(cell.height)">{{ cellLabel(cell) }}</span>
                 }
               }
             </div>

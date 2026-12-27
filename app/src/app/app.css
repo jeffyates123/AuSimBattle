@@ -290,7 +290,7 @@ app-replay .app-shell {
   z-index: 12;
   display: flex;
   flex-direction: column;
-  min-width: 188px;
+  min-width: 200px;
   padding: 4px 0;
   border: 1px solid #3f5678;
   border-radius: 6px;
@@ -323,6 +323,15 @@ app-replay .app-shell {
 
 .settings-menu .session-action:disabled {
   color: #7f8da3;
+}
+
+.settings-hint {
+  margin: 0;
+  padding: 2px 12px 4px;
+  color: #8fb4e8;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
 }
 
 .sheet-fields {
@@ -720,8 +729,13 @@ input[type='date'] {
   white-space: nowrap;
 }
 
-.view-menu-item:hover {
+.view-menu-item:hover,
+.view-menu-item.active {
   background: #243852;
+}
+
+.view-menu-item.active {
+  color: #ffffff;
 }
 
 .deploy-panel {
@@ -1847,6 +1861,26 @@ span.chip-mode-value {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.keyboard-settings {
+  max-width: 520px;
+}
+
+.keyboard-settings dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0 0 14px;
+}
+
+.keyboard-settings dt {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.keyboard-settings dd {
+  margin: 0;
 }
 
 .sim-choice {

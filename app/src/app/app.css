@@ -1033,9 +1033,10 @@ span.chip-mode-value {
   min-width: 71px;
 }
 
+.app-shell.laptop-layout .load-row,
 .app-shell.laptop-layout .sheet-head,
 .app-shell.laptop-layout .map {
-  width: 100%;
+  width: calc(var(--board-w) + 22px);
   min-width: 0;
   max-width: 100%;
 }
@@ -1056,7 +1057,7 @@ span.chip-mode-value {
 .app-shell.laptop-layout .map-frame {
   flex: 1 1 auto;
   min-height: 0;
-  width: 100%;
+  width: var(--board-w);
   max-width: 100%;
   overflow: auto;
 }

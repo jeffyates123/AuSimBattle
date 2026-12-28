@@ -3,7 +3,7 @@ import { ChangeDetectorRef, Component, HostListener } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { BattleHeader, FederationOrder } from './models/battle';
-import { ReplayLaunch } from './models/replay';
+import { ReplayFrame, ReplayLaunch, ReplayUnit } from './models/replay';
 import {
   ArmyData,
   ArmySide,
@@ -21,13 +21,25 @@ import { ReplayHandoffService } from './services/replay-handoff.service';
 import { ReplayParserService } from './services/replay-parser.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
-import { collectionFolderName, collectionSimFileName, expectedResultsCode, expectedSetupCode, turnArchiveName, turnDisplayLabel, turnShortCode, turnShortCodeFromName } from './services/turn-archive-name';
+import { collectionFolderName, collectionSimFileName, expectedResultsCode, expectedSetupCode, opponentSimFileName, turnArchiveName, turnDisplayLabel, turnShortCode, turnShortCodeFromName } from './services/turn-archive-name';
 import { simSheetSaveProblemItems, simSheetSaveProblems, type SimSheetValidationRow } from './services/sim-sheet-validation';
 import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
 import { orderWarningItems, orderWarnings } from './services/order-check';
 import { commanderInfluenceReach, inCommanderInfluence } from './services/commander-influence';
-import { blockedSquares, type SightCell } from './services/firing-sight';
+import { blockedSquares, shotBlocked, type SightCell } from './services/firing-sight';
+import { facingRangeBounds, facingRangeSquares, inFacingRange } from './services/facing-range';
+import { followLeaderDelta as detachmentDelta, followSquare, isFollowOrder as detachmentFollowOrder } from './services/detachment';
+import { meleeBlockReason, orthogonalAdjacent } from './services/hand-to-hand';
+import { pioneerWorkProblem } from './services/pioneer-work';
+import { planWarningItems } from './services/plan-warnings';
+import {
+  labelStrategicPoints,
+  sequenceForOrder,
+  sequenceIndexes,
+  strategicPointLabel,
+  type LabeledStrategicPoint,
+} from './services/strategic-points';
 import { HelpService } from './services/help.service';
 import { BoardLayoutService } from './services/board-layout.service';
 import { APP_VERSION } from './app-version';
@@ -52,6 +64,8 @@ import {
 type ChipLabelMode =
   | 'shortName'
   | 'experience'
+  | 'men'
+  | 'headcount'
   | 'fedNo'
   | 'battalionGroup'
   | 'startAttack'
@@ -63,7 +77,7 @@ type ChipLabelMode =
   | 'altAdditionalOrder'
   | 'altFormation';
 
-type ArmyChipMode = 'shortName' | 'experience';
+type ArmyChipMode = 'shortName' | 'experience' | 'men' | 'headcount';
 
 type EditableChipMode = Exclude<ChipLabelMode, ArmyChipMode | 'fedNo'>;
 
@@ -136,6 +150,9 @@ export class App {
   protected exportError = '';
   protected missingSimWarning: string | null = null;
   protected savePrompt: { fileName: string; nextName: string } | null = null;
+  protected saveNotice: string | null = null;
+  private readonly saveNoticeStorageKey = 'ausim.save-notice';
+  private pendingSimSaveAs = false;
   protected orderWarning: string[] | null = null;
   protected simFileChoices: string[] | null = null;
   protected turnLoadChoice: { simFiles: string[]; hasDraft: boolean } | null = null;
@@ -152,19 +169,24 @@ export class App {
   protected viewMenuOpen = false;
   protected keyboardSettingsOpen = false;
   protected showHeightNumbers = false;
+  protected showMovementPath = false;
   protected readonly keyboardSettings = [
-    { keys: 'Esc', does: 'Cancel a follow pick, map paint, or zoom pick. Close the view menu or Settings. Close Keyboard settings. Otherwise open Settings.' },
+    { keys: 'Esc', does: 'Cancel a follow pick, map paint, or zoom pick. Close the view menu, Settings, or Keyboard settings. Clear the federation selection. Otherwise open Settings.' },
     { keys: 'Ctrl+Z', does: 'Undo the last order change.' },
     { keys: 'Ctrl+Y', does: 'Redo the last undo.' },
-    { keys: 'Ctrl+C', does: 'Copy the selected own federation orders.' },
+    { keys: 'Ctrl+Shift+S', does: 'Save the SIM sheet to a folder and name you choose.' },
+    { keys: 'Ctrl+C', does: 'Copy orders from the focused own federation, including when several are selected.' },
     { keys: 'Ctrl+V', does: 'Paste copied orders onto the selected federation or federations.' },
-    { keys: 'Shift', does: 'Hold to preview a tray range, a map deploy box, or a map select box.' },
-    { keys: 'Shift-click', does: 'Select a tray range or a map box.' },
+    { keys: 'Ctrl+A', does: 'Select every placed own federation.' },
+    { keys: 'Delete', does: 'Return the selected placed federations to the tray.' },
+    { keys: 'Shift', does: 'Hold to preview a tray range or a map select box.' },
+    { keys: 'Shift-click', does: 'Select a tray range or a map box from the last selected federation.' },
     { keys: 'Ctrl-click', does: 'Add or remove one own federation from the selection.' },
-    { keys: 'Double-click', does: 'Remove a federation from the map.' },
+    { keys: 'Drag on empty map', does: 'Draw a box and select the own federations inside it.' },
     { keys: 'Right-click', does: 'Open federation or paint settings. On an editable order button, clear that value.' },
   ] as const;
   private readonly heightNumbersStorageKey = 'ausim.show-height-numbers';
+  private readonly movementPathStorageKey = 'ausim.show-movement-path';
   private inspectedSquare: { x: number; y: number } | null = null;
   private laptopRowHeight = 21;
   private laptopRowFitQueued = false;
@@ -183,10 +205,18 @@ export class App {
   private undoWalkHeld = false;
   private undoFollowHeld = false;
   protected hoveredFed: { unit: FederationUnit; kind: 'own' | 'enemy' } | null = null;
+  private labeledPointCache: LabeledStrategicPoint[] | null = null;
+  private detachMarkCache: Map<string, 'ok' | 'miss'> | null = null;
   protected tipLeft = 0;
   protected tipTop = 0;
   protected chipLabelMode: ChipLabelMode = 'shortName';
-  private readonly armyChipModes = new Set<ArmyChipMode>(['shortName', 'experience']);
+  private readonly armyChipModes = new Set<ArmyChipMode>(['shortName', 'experience', 'men', 'headcount']);
+  protected readonly deployChipModes = [
+    { value: 'experience', label: 'EF' },
+    { value: 'shortName', label: 'Type' },
+    { value: 'men', label: 'Men' },
+    { value: 'headcount', label: 'HC%' },
+  ] as const;
   protected valueEntry: {
     unitId: number;
     mode: EditableChipMode;
@@ -288,6 +318,10 @@ export class App {
   private mapSelectionStartId: number | null = null;
   private mapSelectPointer: { x: number; y: number } | null = null;
   private mapSelectHover: { x: number; y: number } | null = null;
+  private mapBandStart: { x: number; y: number } | null = null;
+  private mapBandMoved = false;
+  private mapBandAdditive = false;
+  private bandJustFinished = false;
   private sheetFedNo = new Map<number, number>();
   private layoutRevision = 0;
   private readonly chipPositionOverride = new Map<number, Coordinate>();
@@ -305,7 +339,6 @@ export class App {
   private readonly chipsByCell = new Map<string, Array<{ unit: FederationUnit; kind: 'own' | 'enemy' }>>();
   private readonly noChips: Array<{ unit: FederationUnit; kind: 'own' | 'enemy' }> = [];
   private lastDropAt = 0;
-  private armedClickAt = 0;
   private lastPaletteDragAt = 0;
   private draggingUnitId: number | null = null;
   private groupDragPreview: HTMLElement | null = null;
@@ -321,6 +354,7 @@ export class App {
   private turnOwnerSide: ArmySide | null = null;
   private replayFilledSides = new Set<ArmySide>();
   private replayFillDoneSides = new Set<ArmySide>();
+  private opponentSimFilledSides = new Set<ArmySide>();
 
   constructor(
     private readonly parser: TurnParserService,
@@ -347,6 +381,7 @@ export class App {
     this.layout.syncToWindow();
     this.sheetPanelOpen = this.readSheetPanelOpen();
     this.showHeightNumbers = this.readShowHeightNumbers();
+    this.showMovementPath = this.readShowMovementPath();
     if (!this.sheetPanelOpen) {
       this.sheetView = 'plan';
     }
@@ -364,11 +399,12 @@ export class App {
         if (this.storedDraftExists()) {
           this.applyStoredDraft();
         }
-        this.applyReplayOpponentDeployment();
+        void this.applyOpponentDeployment();
       } catch {
         this.parseError = 'The setup turn could not be restored.';
       }
     }
+    this.saveNotice = this.readSaveNotice();
   }
 
   protected async onTurnFileSelected(event: Event): Promise<void> {
@@ -383,6 +419,7 @@ export class App {
     this.parseError = '';
     this.exportError = '';
     this.statusMessage = '';
+    this.clearSaveNotice();
     this.betaStoreWarning = '';
     this.changeDetector.markForCheck();
 
@@ -414,6 +451,7 @@ export class App {
     this.parseError = '';
     this.exportError = '';
     this.statusMessage = '';
+    this.clearSaveNotice();
     this.betaStoreWarning = '';
     this.changeDetector.markForCheck();
 
@@ -529,7 +567,7 @@ export class App {
     }
     this.applyPlanToLive(side, own, selectedPlan);
     this.ensureSheetNumbersForPlaced();
-    this.applyReplayOpponentDeployment();
+    void this.applyOpponentDeployment();
     this.rebuildOccupancyMaps();
     if (options?.saveDraft !== false) {
       this.autoSaveDraft();
@@ -537,14 +575,17 @@ export class App {
   }
 
   protected onUnitDragStart(event: DragEvent, unitId: number): void {
-    if (event.shiftKey) {
-      event.preventDefault();
-      return;
-    }
     this.draggingUnitId = unitId;
     event.dataTransfer?.setData('text/plain', String(unitId));
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
+    }
+    if (this.placements.has(unitId) && !this.selectedMapFederations.includes(unitId)) {
+      const unit = this.federationUnit(unitId, 'own');
+      const coord = unit ? this.displayedOwnCoordinate(unit) : null;
+      if (coord) {
+        this.selectOnlyMapFederation(unitId, coord);
+      }
     }
     if (this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId)) {
       this.showGroupDragPreview(event, unitId);
@@ -570,6 +611,10 @@ export class App {
       this.shiftSelectDeployUnit(unitId);
       return;
     }
+    if (event.ctrlKey || event.metaKey) {
+      this.toggleDeployUnit(unitId);
+      return;
+    }
     if (performance.now() - this.lastPaletteDragAt < 400) {
       return;
     }
@@ -581,6 +626,7 @@ export class App {
     }
     this.selectFederation(unitId, 'own');
     this.armedFederationId = unitId;
+    this.deployRangeAnchor = unitId;
   }
 
   protected inDeployGroup(unitId: number): boolean {
@@ -611,7 +657,10 @@ export class App {
     if (this.deployGroup?.length) {
       return this.deployGroup[0];
     }
-    if (this.deployRangeAnchor !== null) {
+    if (
+      this.deployRangeAnchor !== null &&
+      this.getUnplacedUnits().some((unit) => unit.id === this.deployRangeAnchor)
+    ) {
       return this.deployRangeAnchor;
     }
     const armed = this.armedFederationId;
@@ -643,43 +692,22 @@ export class App {
       this.chooseFollowLeader(unitId, kind);
       return;
     }
-    if (kind === 'own' && event.ctrlKey) {
+    if (kind === 'own' && (event.ctrlKey || event.metaKey)) {
       this.addMapFederationToSelection(unitId);
-      return;
-    }
-    if (this.deployGroup?.length) {
-      const coord = this.coordinateOfChip(unitId, kind);
-      if (coord) {
-        this.onDeployAreaClick(event, coord.x, coord.y);
-      } else {
-        this.clearDeploySelection();
-        this.statusMessage = 'Selection cleared.';
-      }
       return;
     }
     const unit = this.federationUnit(unitId, kind);
     const coord = unit && kind === 'own' ? this.displayedOwnCoordinate(unit) : null;
-    if (this.selectedMapFederations.length) {
-      if (coord) {
-        this.onMapFederationDeployClick(event, coord.x, coord.y);
+    if (kind === 'own' && coord && event.shiftKey) {
+      if (this.mapSelectAnchor) {
+        this.finishMapFederationSelection(coord);
       } else {
-        this.clearMapFederationSelection();
-        this.statusMessage = 'Selection cleared.';
+        this.beginMapFederationSelection(coord, unitId, true);
       }
       return;
     }
-    if (kind === 'own' && event.detail >= 2) {
-      this.clearMapSelectMark();
-      this.closeUnitMenus();
-      this.returnToPool(unitId);
-      return;
-    }
-    if (kind === 'own' && coord && event.shiftKey && this.mapSelectAnchor) {
-      this.finishMapFederationSelection(coord);
-      return;
-    }
     if (kind === 'own' && coord) {
-      this.beginMapFederationSelection(coord, unitId, event.shiftKey);
+      this.selectOnlyMapFederation(unitId, coord);
       return;
     }
     if (this.deployRangeAnchor !== null) {
@@ -744,16 +772,21 @@ export class App {
     if (this.chipModeMenu?.unitId) {
       return this.chipModeMenu.unitId;
     }
-    if (this.selectedMapFederations.length > 1) {
-      return null;
+    if (this.highlightedFederationKind === 'own' && this.highlightedFederationId !== null) {
+      if (
+        !this.selectedMapFederations.length ||
+        this.selectedMapFederations.includes(this.highlightedFederationId)
+      ) {
+        return this.highlightedFederationId;
+      }
     }
-    if ((this.deployGroup?.length ?? 0) > 1) {
-      return null;
+    if (this.selectedMapFederations.length) {
+      return this.selectedMapFederations[0];
     }
-    if (this.highlightedFederationKind !== 'own' || this.highlightedFederationId === null) {
-      return null;
+    if (this.deployGroup?.length === 1) {
+      return this.deployGroup[0];
     }
-    return this.highlightedFederationId;
+    return null;
   }
 
   private copySelectedOrders(): void {
@@ -906,7 +939,13 @@ export class App {
       return;
     }
     if (!inGroup) {
-      this.clearMapFederationSelection();
+      const unit = this.federationUnit(unitId, 'own');
+      const coord = unit ? this.displayedOwnCoordinate(unit) : null;
+      if (coord) {
+        this.selectOnlyMapFederation(unitId, coord);
+      } else {
+        this.clearMapFederationSelection();
+      }
     }
     this.openChipModeMenu(unitId);
   }
@@ -936,6 +975,9 @@ export class App {
   }
 
   protected boardRemovalLabel(): string | null {
+    if (this.chipModeMenu?.group && this.selectedMapFederations.length > 1) {
+      return 'Remove selected federations from board';
+    }
     if (this.chipModeMenu?.group) {
       return null;
     }
@@ -949,6 +991,11 @@ export class App {
   }
 
   protected removeFederationFromMenu(): void {
+    if (this.chipModeMenu?.group && this.selectedMapFederations.length > 1) {
+      this.chipModeMenu = null;
+      this.returnSelectedToPool();
+      return;
+    }
     const unitId = this.chipModeMenu?.unitId;
     const onStart = unitId ? this.sitsOnStart(unitId) : true;
     this.chipModeMenu = null;
@@ -1205,6 +1252,57 @@ export class App {
     window.getSelection()?.removeAllRanges();
   }
 
+  protected onCellMouseDown(event: MouseEvent, x: number, y: number): void {
+    if (event.button !== 0) {
+      return;
+    }
+    if (
+      this.zoomPicking ||
+      this.mapPaint ||
+      this.followPick ||
+      this.awaitingEntrenchment ||
+      this.armedUnitNeedsPlacement() ||
+      this.deployGroup?.length
+    ) {
+      return;
+    }
+    if (this.cellHasFederation(x, y)) {
+      return;
+    }
+    this.mapBandStart = { x, y };
+    this.mapBandMoved = false;
+    this.mapBandAdditive = event.ctrlKey || event.metaKey;
+    this.mapSelectAnchor = { x, y };
+    this.mapSelectPointer = { x, y };
+    this.mapSelectHover = { x, y };
+  }
+
+  protected onChipMouseDown(event: MouseEvent): void {
+    event.stopPropagation();
+  }
+
+  @HostListener('document:mouseup')
+  protected onDocumentMouseUp(): void {
+    const start = this.mapBandStart;
+    const moved = this.mapBandMoved;
+    const additive = this.mapBandAdditive;
+    const end = this.mapSelectPointer;
+    this.mapBandStart = null;
+    this.mapBandMoved = false;
+    this.mapBandAdditive = false;
+    if (!start || !moved || !end) {
+      if (start && !moved) {
+        this.clearMapSelectMark();
+      }
+      return;
+    }
+    this.bandJustFinished = true;
+    this.clearDeploySelection();
+    this.selectMapFederationsInArea(start, end, additive);
+    this.clearMapSelectMark();
+    this.changeDetector.markForCheck();
+  }
+
   protected onCellMouseEnter(event: MouseEvent, x: number, y: number): void {
     this.onDeployPreviewMove(event, x, y);
     this.onMapDeployPreviewMove(event, x, y);
@@ -1224,9 +1322,6 @@ export class App {
 
   protected onCellDrop(event: DragEvent, x: number, y: number): void {
     event.preventDefault();
-    if (event.shiftKey || this.shiftHeld) {
-      return;
-    }
     this.lastDropAt = performance.now();
     const unitId = this.droppedUnitId(event);
     if (!unitId) {
@@ -1237,9 +1332,13 @@ export class App {
       this.dropSelectedMapFederations(unitId, x, y);
       return;
     }
+    if (!placed && this.deployGroup && this.deployGroup.length > 1 && this.deployGroup.includes(unitId)) {
+      this.dropTrayGroup(x, y);
+      return;
+    }
     if (placed && !this.isDestinationMode(this.chipDisplayMode)) {
       if (this.placeFederation(unitId, x, y)) {
-        this.clearFinishedDropHighlight();
+        this.keepMovedSelection([unitId], unitId);
       }
       return;
     }
@@ -1247,7 +1346,7 @@ export class App {
       if (this.setDestination(unitId, this.chipDisplayMode, x, y)) {
         this.statusMessage = `Set ${this.coordinateLabel(this.chipDisplayMode)} for federation ${unitId} to ${x}/${y}.`;
         if (placed) {
-          this.clearFinishedDropHighlight();
+          this.keepMovedSelection([unitId], unitId);
         } else {
           this.selectFederation(unitId, 'own');
           this.armedFederationId = unitId;
@@ -1310,19 +1409,29 @@ export class App {
     } finally {
       this.endUndo();
     }
-    this.clearFinishedDropHighlight();
+    this.keepMovedSelection(
+      moves.map((move) => move.id),
+      draggedId,
+    );
     this.statusMessage = destinationMode
       ? `Set ${this.coordinateLabel(destinationMode)} for ${moves.length} federations.`
       : `Moved ${moves.length} federations.`;
     this.changeDetector.markForCheck();
   }
 
-  private clearFinishedDropHighlight(): void {
-    this.clearMapFederationSelection();
-    this.clearMapSelectMark();
-    this.highlightedFederationId = null;
-    this.armedFederationId = null;
+  private keepMovedSelection(ids: number[], focusId: number): void {
+    const kept = ids.filter((id) => this.placements.has(id) || this.federationUnit(id, 'own'));
+    this.selectedMapFederations = kept.length ? kept : [focusId];
+    this.mapSelectionStartId = focusId;
+    this.selectFederation(focusId, 'own');
+    this.armedFederationId = focusId;
+    const unit = this.federationUnit(focusId, 'own');
+    const coord = unit ? this.displayedOwnCoordinate(unit) : null;
+    this.mapSelectAnchor = coord ? { x: coord.x, y: coord.y } : null;
+    this.mapSelectHover = null;
+    this.mapSelectPointer = coord ? { x: coord.x, y: coord.y } : null;
     this.lastPlacedFederationId = null;
+    this.clearMapDeployAreaMark();
   }
 
   private groupDragOrigin(unitId: number): Coordinate | null {
@@ -1529,6 +1638,10 @@ export class App {
     if (performance.now() - this.lastDropAt < 400) {
       return;
     }
+    if (this.bandJustFinished) {
+      this.bandJustFinished = false;
+      return;
+    }
     if (this.zoomPicking) {
       this.pickZoomCorner(x, y);
       return;
@@ -1557,69 +1670,38 @@ export class App {
       this.finishMapFederationSelection({ x, y });
       return;
     }
-    if (!this.cellHasFederation(x, y) && this.hasMapFederationSelection() && !this.armedUnitNeedsPlacement()) {
-      this.clearAllFederationSelection();
-      this.inspectEmptySquare(x, y);
-      return;
-    }
-    if (this.selectedMapFederations.length) {
-      this.onMapFederationDeployClick(event, x, y);
-      return;
-    }
-    if (this.mapSelectAnchor) {
-      const movingId = this.mapSelectionStartId ?? this.armedFederationId;
-      if (movingId !== null && this.placements.has(movingId)) {
-        if (this.isDestinationMode(this.chipDisplayMode)) {
-          if (this.setDestination(movingId, this.chipDisplayMode, x, y)) {
-            this.clearMapSelectMark();
-            this.selectFederation(movingId, 'own');
-            this.statusMessage = `Set ${this.coordinateLabel(this.chipDisplayMode)} for federation ${movingId} to ${x}/${y}.`;
-          }
-          return;
-        }
-        if (!this.inSelectedSetup(x, y)) {
-          this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
-          return;
-        }
-        if (this.placeFederation(movingId, x, y)) {
-          this.clearMapSelectMark();
-        }
-        return;
-      }
-      this.clearMapSelectMark();
-    }
-    if (this.deployRangeAnchor !== null) {
-      this.deployRangeAnchor = null;
-    }
     if (this.armedUnitNeedsPlacement()) {
       if (!this.inSelectedSetup(x, y)) {
         this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
         return;
       }
-    } else if (this.isDestinationMode(this.chipDisplayMode)) {
-      this.placeDestination(this.chipDisplayMode, x, y);
-      return;
-    }
-    const own = this.ownSetupUnitAt(x, y);
-    if (event.detail >= 2 && own) {
-      this.closeUnitMenus();
-      if (performance.now() - this.armedClickAt > 500) {
-        this.returnToPool(own.id);
+      const unitId = this.armedFederationId;
+      if (unitId !== null) {
+        this.placeFederation(unitId, x, y);
       }
       return;
     }
-    if (!this.coordinateMoveEnabled() && !this.armedUnitNeedsPlacement()) {
-      this.clearMapFederationSelection();
+    if (
+      this.isDestinationMode(this.chipDisplayMode) &&
+      this.highlightedFederationKind === 'own' &&
+      this.highlightedFederationId !== null &&
+      this.selectedMapFederations.length <= 1 &&
+      !this.cellHasFederation(x, y)
+    ) {
+      this.placeDestination(this.chipDisplayMode, x, y);
+      return;
+    }
+    if (!this.cellHasFederation(x, y) && this.hasMapFederationSelection()) {
+      this.clearAllFederationSelection();
       this.inspectEmptySquare(x, y);
       return;
     }
-    if (this.highlightedFederationId === null) {
-      this.inspectEmptySquare(x, y);
-      return;
+    if (this.deployRangeAnchor !== null) {
+      this.deployRangeAnchor = null;
     }
-    this.armedClickAt = performance.now();
-    const unitId = this.armedFederationId ?? this.highlightedFederationId;
-    this.placeFederation(unitId, x, y);
+    if (!this.cellHasFederation(x, y)) {
+      this.inspectEmptySquare(x, y);
+    }
   }
 
   protected onCellContextMenu(event: MouseEvent, x: number, y: number): void {
@@ -1635,6 +1717,10 @@ export class App {
     if (this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(own.id)) {
       this.openChipModeMenu(own.id, true);
       return;
+    }
+    const coord = this.displayedOwnCoordinate(own);
+    if (coord && !this.selectedMapFederations.includes(own.id)) {
+      this.selectOnlyMapFederation(own.id, coord);
     }
     this.openChipModeMenu(own.id);
   }
@@ -1745,6 +1831,10 @@ export class App {
   protected onTrayDrop(event: DragEvent): void {
     event.preventDefault();
     const unitId = Number(event.dataTransfer?.getData('text/plain') ?? '');
+    if (this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId)) {
+      this.returnSelectedToPool();
+      return;
+    }
     this.returnToPool(unitId);
   }
 
@@ -1810,7 +1900,7 @@ export class App {
     }
     if (this.turnFileKinds(text).results) {
       this.replayHandoff.rememberResults(text, fileName);
-      this.applyReplayOpponentDeployment();
+      await this.applyOpponentDeployment();
       this.changeDetector.markForCheck();
       return;
     }
@@ -1821,11 +1911,13 @@ export class App {
     }
     if (found && this.turnFileKinds(found.turnText).results) {
       this.replayHandoff.rememberResults(found.turnText, found.fileName);
-      this.applyReplayOpponentDeployment();
+      await this.applyOpponentDeployment();
       this.changeDetector.markForCheck();
       return;
     }
     this.replayHandoff.clearResults();
+    await this.applyOpponentDeployment();
+    this.changeDetector.markForCheck();
   }
 
   private async loadBattlefieldReplay(text: string, fileName: string): Promise<void> {
@@ -1834,6 +1926,7 @@ export class App {
       return;
     }
     this.replayHandoff.rememberResults(text, fileName);
+    await this.applyOpponentDeployment();
     await this.betaData.archiveTurn(fileName, text);
     if (this.turnFileKinds(text).setup) {
       const setup = this.readSetupLaunch(text);
@@ -1865,6 +1958,7 @@ export class App {
     this.parseError = '';
     this.exportError = '';
     this.statusMessage = '';
+    this.clearSaveNotice();
     this.betaStoreWarning = '';
     this.turnLoadChoice = null;
     this.chipIndexKey = '';
@@ -1938,6 +2032,7 @@ export class App {
         mapCells: null,
         strategicPoints: [],
         mainTerrain: null,
+        entrenchments: [],
       };
     }
     await this.router.navigate(['/replay']);
@@ -1952,10 +2047,15 @@ export class App {
         simNumber: turn.simNumber,
         label: `${turn.header.state ?? 'Sim'} ${turn.simNumber}`,
         mapCells: turn.mapCells.map((cell) => ({ ...cell })),
-        strategicPoints: [...brief.deploymentAreaA.strategicPoints, ...brief.deploymentAreaB.strategicPoints].map((point) => ({
-          ...point,
-        })),
+        strategicPoints: [
+          ...labelStrategicPoints('A', brief.deploymentAreaA.strategicPoints),
+          ...labelStrategicPoints('B', brief.deploymentAreaB.strategicPoints),
+        ],
         mainTerrain: brief.mainTerrain,
+        entrenchments: this.fortressEntrenchments
+          .filter((slot) => slot.x !== null && slot.y !== null)
+          .map((slot) => ({ x: slot.x as number, y: slot.y as number })),
+        armySide: turn.header.army === 'Army B' ? 'B' : 'A',
       };
     } catch {
       return null;
@@ -1984,7 +2084,41 @@ export class App {
         altFormation: row?.alternative.formation ?? null,
       }];
     }));
-    return [...troopProblems, ...this.commanderSaveProblems(), ...this.sheetSaveProblems()];
+    return [...troopProblems, ...this.commanderSaveProblems(), ...this.sheetSaveProblems(), ...this.planSaveProblems()];
+  }
+
+  private planSaveProblems(): string[] {
+    return this.planSaveProblemItems().map((item) => item.message);
+  }
+
+  private planSaveProblemItems(): Array<{ unitId: number; message: string }> {
+    if (!this.selectedArmy || !this.selectedArmySide) {
+      return [];
+    }
+    const max = this.parsedTurn?.battleBrief[this.selectedArmySide === 'A' ? 'deploymentAreaA' : 'deploymentAreaB'].maxFederations ?? null;
+    return planWarningItems(
+      this.selectedArmy.units.map((unit) => {
+        const row = this.orderRowFor(unit.id);
+        return {
+          id: unit.id,
+          troopCode: unit.troopCode,
+          family: this.marchFamily(unit, this.selectedArmy?.name),
+          placed: this.placements.has(unit.id),
+          order: row?.primary.order ?? null,
+          additionalOrder: row?.primary.additionalOrder ?? null,
+          dest1: row?.primary.destination1 ?? { x: null, y: null },
+          dest2: row?.primary.destination2 ?? { x: null, y: null },
+          altOrder: row?.alternative.order ?? null,
+          altAdditional: row?.alternative.additionalOrder ?? null,
+          altDest1: row?.alternative.destination1 ?? { x: null, y: null },
+          altDest2: row?.alternative.destination2 ?? { x: null, y: null },
+          altCondition: row?.alternative.condition ?? null,
+        };
+      }),
+      this.selectedArmySide,
+      max,
+      (x, y) => this.rows[y - 1]?.[x - 1],
+    );
   }
 
   private commanderSaveProblems(): string[] {
@@ -2038,6 +2172,16 @@ export class App {
   }
 
   protected async downloadSimSheet(): Promise<void> {
+    this.pendingSimSaveAs = false;
+    await this.startSimSave();
+  }
+
+  protected async saveSimSheetAs(): Promise<void> {
+    this.pendingSimSaveAs = true;
+    await this.startSimSave();
+  }
+
+  private async startSimSave(): Promise<void> {
     if (!this.selectedArmy || !this.selectedArmySide || !this.header) {
       return;
     }
@@ -2067,6 +2211,10 @@ export class App {
     this.missingSimWarning = null;
     this.simFileChoices = null;
     try {
+      if (this.pendingSimSaveAs) {
+        await this.writeSimSheetAs();
+        return;
+      }
       const existing = await this.excelExport.matchingFileNames(
         this.header,
         this.collectionFolder(),
@@ -2119,6 +2267,9 @@ export class App {
         this.collectionFolder(),
       );
       if (names.length === 0) {
+        if (await this.recreateSetupWhenNoCountrySim()) {
+          return;
+        }
         this.missingSimWarning = this.preferredSimFileName([]);
         return;
       }
@@ -2190,7 +2341,7 @@ export class App {
 
   private applyStoredDraft(): void {
     this.tryRestoreDraft();
-    this.applyReplayOpponentDeployment();
+    void this.applyOpponentDeployment();
     this.rebuildOccupancyMaps();
     this.autoSaveDraft();
   }
@@ -2292,6 +2443,45 @@ export class App {
     return version;
   }
 
+  private async writeSimSheetAs(): Promise<void> {
+    if (!this.selectedArmySide || !this.header) {
+      return;
+    }
+    const suggestedName = this.preferredSimFileName([]);
+    const picked = await this.excelExport.pickSaveFile(suggestedName);
+    if (picked.kind === 'cancelled') {
+      this.statusMessage = 'Save cancelled.';
+      return;
+    }
+    this.ensureSheetNumbersForPlaced();
+    const exported = this.sheetExportMaps();
+    const fileName = picked.kind === 'handle' ? picked.handle.name || suggestedName : suggestedName;
+    const workbook = await this.excelExport.exportSetup(
+      this.header,
+      this.selectedArmySide,
+      exported.placements,
+      exported.orders,
+      this.keptFortressEntrenchments(),
+      fileName,
+    );
+    if (!workbook) {
+      throw new Error('Failed to export sheet.');
+    }
+    const sheetProblems = this.sheetSaveProblems();
+    if (picked.kind === 'handle') {
+      await this.excelExport.writePickedFile(picked.handle, workbook, fileName);
+      this.showSaveNotice(
+        sheetProblems.length
+          ? `SIM sheet saved as ${fileName} in the folder you chose. Excel will mark ${sheetProblems.length} fail${sheetProblems.length === 1 ? '' : 's'} on this sheet.`
+          : `SIM sheet saved as ${fileName} in the folder you chose.`,
+      );
+    } else {
+      this.excelExport.downloadWorkbook(workbook, fileName);
+      this.showSaveNotice(`SIM sheet downloaded as ${fileName}. Check the browser Downloads folder.`);
+    }
+    await this.storeSheetForBeta(fileName);
+  }
+
   private async writeSimSheet(fileName: string): Promise<void> {
     if (!this.selectedArmySide || !this.header) {
       return;
@@ -2311,15 +2501,19 @@ export class App {
     if (folder && workbook) {
       const saved = await this.betaData.saveCollectionSheet(folder, fileName, workbook);
       if (saved.ok) {
-        this.statusMessage = sheetProblems.length
-          ? `SIM sheet saved as ${folder}/${fileName}. Excel will mark ${sheetProblems.length} fail${sheetProblems.length === 1 ? '' : 's'} on this sheet.`
-          : `SIM sheet saved as ${folder}/${fileName}.`;
+        const savedPath = saved.path ?? `Austerlitz-Sim-Battle-Turns/${folder}/${fileName}`;
+        this.showSaveNotice(
+          sheetProblems.length
+            ? `SIM sheet saved to ${savedPath}. Excel will mark ${sheetProblems.length} fail${sheetProblems.length === 1 ? '' : 's'} on this sheet.`
+            : `SIM sheet saved to ${savedPath}.`,
+        );
         await this.storeSheetForBeta(fileName);
+        await this.saveOpponentSimSheet(fileName, savedPath);
         return;
       }
       this.excelExport.downloadWorkbook(workbook, fileName);
-      this.exportError = `The SIM sheet could not be written to ${folder}: ${saved.error ?? 'The collection store did not save it.'}`;
-      this.statusMessage = `SIM sheet downloaded as ${fileName}.`;
+      this.exportError = `The SIM sheet could not be written to Austerlitz-Sim-Battle-Turns/${folder}: ${saved.error ?? 'The collection store did not save it.'}`;
+      this.showSaveNotice(`SIM sheet downloaded as ${fileName}. Check the browser Downloads folder.`);
       await this.storeSheetForBeta(fileName);
       return;
     }
@@ -2327,8 +2521,91 @@ export class App {
       this.excelExport.downloadWorkbook(workbook, fileName);
     }
     this.exportError = 'This turn has no collection folder, so the SIM sheet was downloaded instead of saved.';
-    this.statusMessage = `SIM sheet downloaded as ${fileName}.`;
+    this.showSaveNotice(`SIM sheet downloaded as ${fileName}. Check the browser Downloads folder.`);
     await this.storeSheetForBeta(fileName);
+  }
+
+  private async saveOpponentSimSheet(ownFileName: string, ownPath: string): Promise<void> {
+    if (!this.header || !this.selectedArmySide || !this.parsedTurn) {
+      return;
+    }
+    this.captureLivePlan(this.selectedArmySide);
+    const opponentSide: ArmySide = this.selectedArmySide === 'A' ? 'B' : 'A';
+    const opponentArmy = this.parsedTurn.armies.find((army) => army.side === opponentSide) ?? null;
+    const plan = this.sidePlans[opponentSide];
+    if (!opponentArmy || !plan || plan.placements.size === 0) {
+      return;
+    }
+    this.assignPlanSheetNumbers(plan, opponentSide);
+    const placements = new Map<number, Coordinate>();
+    const orders = new Map<number, FederationOrder>();
+    plan.placements.forEach((coord, unitId) => {
+      const fedNo = plan.sheetFedNo.get(unitId);
+      if (!fedNo) {
+        return;
+      }
+      placements.set(fedNo, coord);
+      const orderRow = plan.federationOrders.get(unitId);
+      if (orderRow) {
+        orders.set(fedNo, { ...this.normalizeFederationOrder(orderRow), federation: fedNo });
+      }
+    });
+    if (placements.size === 0) {
+      return;
+    }
+    const fileName = opponentSimFileName(ownFileName);
+    const workbook = await this.excelExport.exportSetup(
+      this.header,
+      opponentSide,
+      placements,
+      orders,
+      plan.fortressEntrenchments,
+      fileName,
+    );
+    const folder = this.collectionFolder();
+    if (!folder || !workbook) {
+      return;
+    }
+    const saved = await this.betaData.saveCollectionSheet(folder, fileName, workbook);
+    if (!saved.ok) {
+      this.exportError = `The opponent SIM sheet could not be written to Austerlitz-Sim-Battle-Turns/${folder}: ${saved.error ?? 'The collection store did not save it.'}`;
+      return;
+    }
+    const savedPath = saved.path ?? `Austerlitz-Sim-Battle-Turns/${folder}/${fileName}`;
+    const notice = this.saveNotice ?? `SIM sheet saved to ${ownPath}.`;
+    this.showSaveNotice(`${notice} Opponent SIM sheet saved to ${savedPath}.`);
+  }
+
+  private showSaveNotice(message: string): void {
+    this.statusMessage = message;
+    this.saveNotice = message;
+    try {
+      sessionStorage.setItem(this.saveNoticeStorageKey, message);
+    } catch {
+      // The popup still shows for this page even if session storage is blocked.
+    }
+  }
+
+  protected closeSaveNotice(): void {
+    this.clearSaveNotice();
+    this.changeDetector.markForCheck();
+  }
+
+  private clearSaveNotice(): void {
+    this.saveNotice = null;
+    try {
+      sessionStorage.removeItem(this.saveNoticeStorageKey);
+    } catch {
+      // Ignore a blocked session store.
+    }
+  }
+
+  private readSaveNotice(): string | null {
+    try {
+      return sessionStorage.getItem(this.saveNoticeStorageKey);
+    } catch {
+      return null;
+    }
   }
 
   private async readSimFile(fileName: string): Promise<void> {
@@ -2406,11 +2683,14 @@ export class App {
   }
 
   protected chipDragEnabled(unit: FederationUnit): boolean {
-    return this.isOwnUnit(unit) && !this.shiftHeld;
+    return this.isOwnUnit(unit);
   }
 
   protected chipHighlight(unitId: number, kind: 'own' | 'enemy'): 'current' | 'next' | null {
-    if (this.mapSelectAnchor || this.selectedMapFederations.length || this.deployGroup?.length) {
+    if (this.deployGroup?.length) {
+      return null;
+    }
+    if (this.selectedMapFederations.length > 1) {
       return null;
     }
     if (unitId === this.highlightedFederationId && kind === this.highlightedFederationKind) {
@@ -2452,10 +2732,6 @@ export class App {
     }
     const ordered = [...units.filter((unit) => unit.id > afterId), ...units.filter((unit) => unit.id < afterId)];
     return ordered.find((unit) => this.fieldValue(unit.id, mode) === null)?.id ?? null;
-  }
-
-  private coordinateMoveEnabled(): boolean {
-    return this.chipDisplayMode === 'xy' || this.isDestinationMode(this.chipDisplayMode);
   }
 
   private armedUnitNeedsPlacement(): boolean {
@@ -2558,10 +2834,12 @@ export class App {
     return this.sheetView === 'deploy' ? 'Deploy' : 'Header';
   }
 
-  protected runSettingsAction(action: 'save' | 'loadSim' | 'loadSetup' | 'sheet' | 'loadReplay' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'keyboard'): void {
+  protected runSettingsAction(action: 'save' | 'saveAs' | 'loadSim' | 'loadSetup' | 'sheet' | 'loadReplay' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'keyboard'): void {
     this.settingsMenuOpen = false;
     if (action === 'save') {
       void this.downloadSimSheet();
+    } else if (action === 'saveAs') {
+      void this.saveSimSheetAs();
     } else if (action === 'loadSim') {
       void this.loadMatchingSim();
     } else if (action === 'armyA') {
@@ -2613,7 +2891,31 @@ export class App {
   }
 
   protected chipModeFullName(): string {
+    if (this.chipLabelMode === 'men') {
+      return 'Men';
+    }
+    if (this.chipLabelMode === 'headcount') {
+      return 'HC%';
+    }
     return this.chipDisplayModes.find((item) => item.value === this.chipDisplayMode)?.label ?? this.chipDisplayMode;
+  }
+
+  protected selectDeployChipMode(mode: ArmyChipMode): void {
+    if (mode === 'men' || mode === 'headcount') {
+      if (this.chipLabelMode !== mode) {
+        this.valuePaint = null;
+        this.valueEntry = null;
+        this.valueAction = null;
+      }
+      if (this.selectedMapFederations.length) {
+        this.clearMapFederationSelection();
+        this.statusMessage = 'Selection cleared.';
+      }
+      this.chipLabelMode = mode;
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.selectChipMode(mode);
   }
 
   private settingsMenuBlocked(): boolean {
@@ -2621,6 +2923,7 @@ export class App {
       this.missingSimWarning ||
       this.orderWarning ||
       this.savePrompt ||
+      this.saveNotice ||
       this.turnLoadChoice ||
       this.followPick ||
       this.mapPaint ||
@@ -2655,6 +2958,20 @@ export class App {
       this.sheetView = view;
       this.lastOpenSheetView = view;
       this.sheetPanelOpen = true;
+    }
+    if (view === 'plan' && (this.chipLabelMode === 'men' || this.chipLabelMode === 'headcount')) {
+      this.chipDisplayMode = 'shortName';
+      this.chipLabelMode = 'shortName';
+    }
+    if (
+      view === 'deploy' &&
+      this.chipLabelMode !== 'shortName' &&
+      this.chipLabelMode !== 'experience' &&
+      this.chipLabelMode !== 'men' &&
+      this.chipLabelMode !== 'headcount'
+    ) {
+      this.chipDisplayMode = 'shortName';
+      this.chipLabelMode = 'shortName';
     }
     this.storeSheetPanelOpen();
     this.changeDetector.markForCheck();
@@ -2700,15 +3017,27 @@ export class App {
     }
   }
 
+  private readShowMovementPath(): boolean {
+    try {
+      return localStorage.getItem(this.movementPathStorageKey) === 'on';
+    } catch {
+      return false;
+    }
+  }
+
+  private storeShowMovementPath(): void {
+    try {
+      localStorage.setItem(this.movementPathStorageKey, this.showMovementPath ? 'on' : 'off');
+    } catch {
+      // Ignore a blocked store. The choice still lasts for this visit.
+    }
+  }
+
   protected boardCellWidth(): number {
-    const base = this.layout.cellWidth(this.visibleColumns().length, this.help.on());
-    return this.isMapZoomed() ? base * 1.5 : base;
+    return this.layout.cellWidth(this.visibleColumns().length, this.help.on());
   }
 
   protected boardCellHeight(): number {
-    if (this.isMapZoomed()) {
-      return Math.max(22, Math.round((22 * this.boardCellWidth()) / 33));
-    }
     this.queueLaptopRowFit();
     return this.laptopRowHeight;
   }
@@ -2733,7 +3062,7 @@ export class App {
   }
 
   private fitLaptopRowHeight(): void {
-    if (this.isMapZoomed() || typeof document === 'undefined') {
+    if (typeof document === 'undefined') {
       return;
     }
     const frame = document.querySelector('.map-frame') as HTMLElement | null;
@@ -2985,89 +3314,293 @@ export class App {
     this.withUndoSuspended(() => this.applyReplayOpponentDeploymentNow());
   }
 
-  private applyReplayOpponentDeploymentNow(): void {
-    const resultsText = this.replayHandoff.resultsText;
-    if (!resultsText || !this.parsedTurn || !this.selectedArmySide) {
+  private async applyOpponentDeployment(): Promise<void> {
+    if (this.replayInitialFrame()) {
+      this.restoreOpponentIfSimFilled();
+      this.applyReplayOpponentDeployment();
+      return;
+    }
+    await this.applyOpponentSimDeployment();
+  }
+
+  private restoreOpponentIfSimFilled(): void {
+    const opponentSide = this.opponentSideForReplay();
+    if (!opponentSide || !this.opponentSimFilledSides.has(opponentSide) || !this.parsedTurn) {
+      return;
+    }
+    const army = this.parsedTurn.armies.find((item) => item.side === opponentSide) ?? null;
+    if (!army) {
+      return;
+    }
+    const draftPlan = this.planFromDraft(opponentSide, army);
+    this.sidePlans[opponentSide] = draftPlan ?? this.seedPlanFromTurn(opponentSide, army);
+    this.sidePlanSource[opponentSide] = draftPlan ? 'draft' : 'seed';
+    this.opponentSimFilledSides.delete(opponentSide);
+    this.replayFillDoneSides.delete(opponentSide);
+    this.replayFilledSides.delete(opponentSide);
+  }
+
+  private async applyOpponentSimDeployment(): Promise<void> {
+    if (!this.header || this.replayInitialFrame()) {
       return;
     }
     const opponentSide = this.opponentSideForReplay();
-    const opponent = this.parsedTurn.armies.find((army) => army.side === opponentSide) ?? null;
-    if (!opponentSide || !opponent) {
+    if (!opponentSide || this.opponentSimFilledSides.has(opponentSide)) {
       return;
     }
-    let battles;
+    let names: string[] = [];
     try {
-      battles = this.replayParser.parse(resultsText);
+      names = await this.excelExport.matchingOpponentFileNames(this.header, this.collectionFolder());
     } catch {
       return;
     }
-    const simNumber = this.header?.simulationNumber ?? null;
-    const battle = simNumber !== null ? battles.find((item) => item.battleNo === simNumber) ?? null : battles[0];
-    const initial = battle?.frames.find((frame) => frame.round === null) ?? battle?.frames[0];
-    if (!battle || !initial) {
+    if (this.replayInitialFrame() || names.length === 0) {
       return;
     }
+    const preferred =
+      names.find((name) => /_RS(?:_\d+)?_Opp\.xlsx$/i.test(name)) ??
+      names.find((name) => /_S(?:_\d+)?_Opp\.xlsx$/i.test(name)) ??
+      names[0];
+    const buffer = await this.excelExport.readWorkbook(preferred, this.collectionFolder());
+    if (!buffer || this.replayInitialFrame()) {
+      return;
+    }
+    try {
+      const setup = await this.excelExport.readSetup(buffer);
+      this.withUndoSuspended(() => this.applyOpponentSimSetup(setup, preferred, opponentSide));
+    } catch {
+      return;
+    }
+  }
 
-    if (this.replayFillDoneSides.has(opponentSide)) {
+  private applyOpponentSimSetup(setup: SimSheetSetup, fileName: string, opponentSide: ArmySide): void {
+    const army = this.parsedTurn?.armies.find((item) => item.side === opponentSide) ?? null;
+    if (!army) {
       return;
     }
-    let plan = this.sidePlans[opponentSide] ?? this.seedPlanFromTurn(opponentSide, opponent);
+    if (setup.army && setup.army !== opponentSide) {
+      return;
+    }
+    let plan = this.sidePlans[opponentSide] ?? this.seedPlanFromTurn(opponentSide, army);
     if (this.sidePlanSource[opponentSide] !== 'session' && this.sidePlanSource[opponentSide] !== 'draft') {
-      const draftPlan = this.planFromDraft(opponentSide, opponent);
+      const draftPlan = this.planFromDraft(opponentSide, army);
       if (draftPlan) {
         plan = draftPlan;
         this.sidePlanSource[opponentSide] = 'draft';
       }
     }
-    const viewingOpponent = this.selectedArmySide === opponentSide;
+    const occupied = new Set([...plan.placements.values()].map((coord) => this.coordKey(coord.x, coord.y)));
+    const usedFedNos = new Set(plan.sheetFedNo.values());
+    const orderBySheetNo = new Map(setup.federationOrders.map((orderRow) => [orderRow.federation, orderRow]));
+    const zone = this.setupZones[opponentSide];
     let filled = 0;
-    for (const listed of initial.units) {
-      if (!this.sameArmyName(listed.armyName, opponent.name)) {
+    for (const placement of setup.placements) {
+      const orderRow = orderBySheetNo.get(placement.id);
+      const unitId = this.unitIdForSheetRowOnArmy(army, placement.id, orderRow?.battalionGroup ?? null);
+      const onMap = placement.x >= 1 && placement.x <= this.mapWidth && placement.y >= 1 && placement.y <= this.mapHeight;
+      const key = this.coordKey(placement.x, placement.y);
+      const fedNoFree = placement.id >= 1 && placement.id <= 110 && !usedFedNos.has(placement.id);
+      if (
+        unitId === null ||
+        !onMap ||
+        !this.inZone({ x: placement.x, y: placement.y }, zone) ||
+        occupied.has(key) ||
+        !fedNoFree ||
+        plan.placements.has(unitId)
+      ) {
         continue;
       }
-      const unit = opponent.units.find((item) => item.id === listed.id);
+      plan.placements.set(unitId, { x: placement.x, y: placement.y });
+      plan.sheetFedNo.set(unitId, placement.id);
+      usedFedNos.add(placement.id);
+      occupied.add(key);
+      filled += 1;
+    }
+    setup.federationOrders.forEach((orderRow) => {
+      const unitId = this.unitIdForSheetRowOnArmy(army, orderRow.federation, orderRow.battalionGroup);
+      if (unitId === null || !plan.placements.has(unitId)) {
+        return;
+      }
+      if (plan.federationOrders.has(unitId) && this.sidePlanSource[opponentSide] === 'draft') {
+        return;
+      }
+      const stored = this.normalizeFederationOrder(orderRow);
+      stored.federation = unitId;
+      if (stored.battalionGroup === null) {
+        stored.battalionGroup = unitId;
+      }
+      plan.federationOrders.set(unitId, stored);
+    });
+    this.assignPlanSheetNumbers(plan, opponentSide);
+    this.sidePlans[opponentSide] = plan;
+    this.sidePlanSource[opponentSide] = 'session';
+    this.opponentSimFilledSides.add(opponentSide);
+    this.chipIndexKey = '';
+    this.rebuildOccupancyMaps();
+    if (filled > 0) {
+      this.statusMessage = `Opponent deployment taken from ${fileName}.`;
+    }
+    this.changeDetector.markForCheck();
+  }
+
+  private unitIdForSheetRowOnArmy(army: ArmyData, sheetNo: number, battalionGroup: number | null): number | null {
+    if (battalionGroup !== null && army.units.some((unit) => unit.id === battalionGroup)) {
+      return battalionGroup;
+    }
+    if (army.units.some((unit) => unit.id === sheetNo)) {
+      return sheetNo;
+    }
+    return null;
+  }
+
+  private applyReplayOpponentDeploymentNow(): void {
+    const opponentSide = this.opponentSideForReplay();
+    if (!opponentSide) {
+      return;
+    }
+    const initial = this.replayInitialFrame();
+    if (!initial) {
+      return;
+    }
+    const filled = this.fillReplaySideFromInitial(opponentSide, initial);
+    if (filled > 0) {
+      this.statusMessage = `Opponent deployment taken from the replay initial deployment.`;
+    }
+  }
+
+  private async recreateSetupWhenNoCountrySim(): Promise<boolean> {
+    if (!this.replayHandoff.resultsText) {
+      return false;
+    }
+    if (await this.eitherCountryHasSim()) {
+      return false;
+    }
+    if (!this.recreateSetupFromReplay()) {
+      return false;
+    }
+    this.statusMessage = 'SIM not found, attempting to recreate setup from replay';
+    return true;
+  }
+
+  private async eitherCountryHasSim(): Promise<boolean> {
+    const folder = this.collectionFolder();
+    const gameDigits = folder?.split('_')[0] ?? this.header?.gameId?.split('-')[1] ?? '';
+    const sim = this.header?.simulationNumber ?? null;
+    if (!gameDigits || sim === null) {
+      return false;
+    }
+    return this.excelExport.gameHasSimSheet(gameDigits, sim);
+  }
+
+  private recreateSetupFromReplay(): boolean {
+    const initial = this.replayInitialFrame();
+    if (!initial) {
+      return false;
+    }
+    this.withUndoSuspended(() => {
+      this.fillReplaySideFromInitial('A', initial);
+      this.fillReplaySideFromInitial('B', initial);
+      if (this.selectedArmySide && this.selectedArmy && this.sidePlans[this.selectedArmySide]) {
+        this.applyPlanToLive(this.selectedArmySide, this.selectedArmy, this.sidePlans[this.selectedArmySide]!);
+        this.ensureSheetNumbersForPlaced();
+      }
+      this.rebuildOccupancyMaps();
+    });
+    return true;
+  }
+
+  private replayInitialFrame(): ReplayFrame | null {
+    const resultsText = this.replayHandoff.resultsText;
+    if (!resultsText || !this.parsedTurn) {
+      return null;
+    }
+    let battles;
+    try {
+      battles = this.replayParser.parse(resultsText);
+    } catch {
+      return null;
+    }
+    const simNumber = this.header?.simulationNumber ?? null;
+    const battle = simNumber !== null ? battles.find((item) => item.battleNo === simNumber) ?? null : battles[0];
+    const initial = battle?.frames.find((frame) => frame.round === null) ?? battle?.frames[0];
+    if (!battle || !initial) {
+      return null;
+    }
+    return initial;
+  }
+
+  private fillReplaySideFromInitial(side: ArmySide, initial: ReplayFrame): number {
+    const army = this.parsedTurn?.armies.find((item) => item.side === side) ?? null;
+    if (!army || this.replayFillDoneSides.has(side)) {
+      return 0;
+    }
+    let plan = this.sidePlans[side] ?? this.seedPlanFromTurn(side, army);
+    if (this.sidePlanSource[side] !== 'session' && this.sidePlanSource[side] !== 'draft') {
+      const draftPlan = this.planFromDraft(side, army);
+      if (draftPlan) {
+        plan = draftPlan;
+        this.sidePlanSource[side] = 'draft';
+      }
+    }
+    const viewingSide = this.selectedArmySide === side;
+    const placed = viewingSide ? this.placements : plan.placements;
+    const used = new Set<number>(placed.keys());
+    const consumed = new Set<ReplayUnit>();
+    for (const unitId of placed.keys()) {
+      const placedUnit = army.units.find((item) => item.id === unitId);
+      if (!placedUnit) {
+        continue;
+      }
+      const listing = this.matchReplayListing(army.name, placedUnit, initial.units, consumed);
+      if (listing) {
+        consumed.add(listing);
+      }
+    }
+    let filled = 0;
+    for (const listed of initial.units) {
+      if (!this.sameArmyName(listed.armyName, army.name) || consumed.has(listed)) {
+        continue;
+      }
+      const unit = this.matchReplaySetupUnit(army, listed, used);
       if (!unit) {
         continue;
       }
+      used.add(unit.id);
       unit.men = listed.men;
       if (listed.effectiveness !== null) {
         unit.effectiveness = listed.effectiveness;
       }
-      const alreadyPlaced = viewingOpponent ? this.placements.has(listed.id) : plan.placements.has(listed.id);
-      if (alreadyPlaced) {
-        continue;
-      }
       const coord = { x: listed.x, y: listed.y };
-      plan.placements.set(listed.id, coord);
-      const orderRow = plan.federationOrders.get(listed.id) ?? this.blankFederationOrder(listed.id);
+      plan.placements.set(unit.id, coord);
+      const orderRow = plan.federationOrders.get(unit.id) ?? this.blankFederationOrder(unit.id);
       orderRow.start = { ...coord };
-      orderRow.battalionGroup = orderRow.battalionGroup ?? listed.id;
+      orderRow.battalionGroup = orderRow.battalionGroup ?? unit.id;
       orderRow.primary.order = listed.order;
       const formation = this.replayFormationCode(listed);
       if (formation !== null) {
         orderRow.primary.formation = formation;
       }
-      plan.federationOrders.set(listed.id, orderRow);
-      if (viewingOpponent) {
-        this.placements.set(listed.id, { ...coord });
-        this.federationOrders.set(listed.id, this.normalizeFederationOrder(orderRow));
+      plan.federationOrders.set(unit.id, orderRow);
+      if (viewingSide) {
+        this.placements.set(unit.id, { ...coord });
+        this.federationOrders.set(unit.id, this.normalizeFederationOrder(orderRow));
       }
       filled += 1;
     }
-    this.assignPlanSheetNumbers(plan, opponentSide);
-    if (viewingOpponent) {
+    this.assignPlanSheetNumbers(plan, side);
+    if (viewingSide) {
       this.ensureSheetNumbersForPlaced();
       plan.sheetFedNo = new Map(this.sheetFedNo);
     }
-    this.sidePlans[opponentSide] = plan;
-    this.sidePlanSource[opponentSide] = 'session';
-    this.replayFillDoneSides.add(opponentSide);
+    this.sidePlans[side] = plan;
+    this.sidePlanSource[side] = 'session';
+    this.replayFillDoneSides.add(side);
     if (filled > 0) {
-      this.replayFilledSides.add(opponentSide);
+      this.replayFilledSides.add(side);
       this.chipIndexKey = '';
-      this.statusMessage = `Opponent deployment taken from the replay initial deployment.`;
     }
     this.rebuildOccupancyMaps();
+    return filled;
   }
 
   private opponentSideForReplay(): ArmySide | null {
@@ -3082,6 +3615,63 @@ export class App {
 
   private sameArmyName(left: string, right: string): boolean {
     return left.trim().toLowerCase() === right.trim().toLowerCase();
+  }
+
+  private matchReplayListing(
+    armyName: string,
+    unit: FederationUnit,
+    listings: ReplayUnit[],
+    consumed: Set<ReplayUnit>,
+  ): ReplayUnit | null {
+    const code = unit.troopCode.trim().toLowerCase();
+    const candidates = listings.filter(
+      (listed) =>
+        !consumed.has(listed) &&
+        this.sameArmyName(listed.armyName, armyName) &&
+        listed.troopCode.trim().toLowerCase() === code,
+    );
+    if (candidates.length === 0) {
+      return null;
+    }
+    candidates.sort((left, right) => {
+      const menLeft = Math.abs((unit.men ?? left.men) - left.men);
+      const menRight = Math.abs((unit.men ?? right.men) - right.men);
+      if (menLeft !== menRight) {
+        return menLeft - menRight;
+      }
+      const efLeft = Math.abs((unit.effectiveness ?? left.effectiveness ?? 0) - (left.effectiveness ?? 0));
+      const efRight = Math.abs((unit.effectiveness ?? right.effectiveness ?? 0) - (right.effectiveness ?? 0));
+      if (efLeft !== efRight) {
+        return efLeft - efRight;
+      }
+      return left.id - right.id;
+    });
+    return candidates[0];
+  }
+
+  private matchReplaySetupUnit(army: ArmyData, listed: ReplayUnit, used: Set<number>): FederationUnit | null {
+    const code = listed.troopCode.trim().toLowerCase();
+    const candidates = army.units.filter(
+      (unit) => !used.has(unit.id) && unit.troopCode.trim().toLowerCase() === code,
+    );
+    if (candidates.length === 0) {
+      return null;
+    }
+    candidates.sort((left, right) => {
+      const menLeft = Math.abs((left.men ?? listed.men) - listed.men);
+      const menRight = Math.abs((right.men ?? listed.men) - listed.men);
+      if (menLeft !== menRight) {
+        return menLeft - menRight;
+      }
+      const listedEf = listed.effectiveness ?? 0;
+      const efLeft = Math.abs((left.effectiveness ?? listedEf) - listedEf);
+      const efRight = Math.abs((right.effectiveness ?? listedEf) - listedEf);
+      if (efLeft !== efRight) {
+        return efLeft - efRight;
+      }
+      return left.id - right.id;
+    });
+    return candidates[0];
   }
 
   private replayFormationCode(listed: { formation: string | null }): number | null {
@@ -3337,6 +3927,16 @@ export class App {
     this.changeDetector.markForCheck();
   }
 
+  protected movementPathLabel(): string {
+    return this.showMovementPath ? 'Movement path On' : 'Movement path Off';
+  }
+
+  protected toggleMovementPath(): void {
+    this.showMovementPath = !this.showMovementPath;
+    this.storeShowMovementPath();
+    this.changeDetector.markForCheck();
+  }
+
   protected glyphIsLight(height: number): boolean {
     return height === 0 || (height >= 8 && height <= 9);
   }
@@ -3377,12 +3977,24 @@ export class App {
   }
 
   protected isCommanderCell(x: number, y: number): boolean {
+    const shown = this.commanderShownCoordinate();
+    return !!shown && shown.x === x && shown.y === y;
+  }
+
+  protected isCommanderFederation(unitId: number, kind: 'own' | 'enemy'): boolean {
+    return kind === 'own' && this.commanderUnitId() === unitId;
+  }
+
+  private commanderShownCoordinate(): Coordinate | null {
     const unitId = this.commanderUnitId();
     if (unitId === null) {
-      return false;
+      return null;
     }
-    const placed = this.placements.get(unitId);
-    return !!placed && placed.x === x && placed.y === y;
+    const unit = this.selectedArmy?.units.find((item) => item.id === unitId);
+    if (unit) {
+      return this.displayedOwnCoordinate(unit);
+    }
+    return this.placements.get(unitId) ?? null;
   }
 
   protected commanderInfluenceFillVisible(x: number, y: number): boolean {
@@ -3487,6 +4099,7 @@ export class App {
     if (this.mapZoomed) {
       this.clearZoom();
       this.statusMessage = 'Showing the whole battle field.';
+      this.queueLaptopRowFit();
       return;
     }
     if (this.zoomPicking) {
@@ -3525,6 +4138,7 @@ export class App {
     this.clearZoomPick();
     this.statusMessage = 'Showing the zoomed area. Press Zoom to show the whole battle field.';
     this.changeDetector.markForCheck();
+    this.queueLaptopRowFit();
   }
 
   private clearZoomPick(): void {
@@ -3626,6 +4240,9 @@ export class App {
       }
     } else if (this.commanderUnitId() === null) {
       add(this.unitIdForSheetFedNo(commanderFed), `Commander federation ${commanderFed} is not deployed.`);
+    }
+    for (const item of this.planSaveProblemItems()) {
+      add(item.unitId, item.message);
     }
     if (this.header) {
       this.ensureSheetNumbersForPlaced();
@@ -3780,6 +4397,14 @@ export class App {
     }
     rows.push({ label: 'Headcount', value: hover.unit.men == null ? '—' : String(hover.unit.men) });
     rows.push({ label: 'Morale', value: hover.unit.morale == null ? '—' : String(hover.unit.morale) });
+    const startAttack = this.modeValue(hover.unit, hover.kind, 'startAttack');
+    if (startAttack) {
+      rows.push({ label: 'Start', value: startAttack === '0' || startAttack === '1' ? 'Round 1' : `Round ${startAttack}` });
+    }
+    const melee = this.hoverMeleeNotes(hover.unit, hover.kind);
+    melee.forEach((note, index) => {
+      rows.push({ label: index === 0 ? 'Melee' : '', value: note });
+    });
     if (this.errorsOn && hover.kind === 'own') {
       this.unitSaveErrors(hover.unit.id).forEach((message, index) => {
         rows.push({ label: index === 0 ? 'Error' : '', value: message });
@@ -3870,7 +4495,9 @@ export class App {
     const enemies = this.sightFriends(hover.kind === 'own' ? 'enemy' : 'own');
     const squares: Array<{ key: string; x: number; y: number; w: number; h: number }> = [];
     for (const target of this.rangeTargets().filter((item) => item.key === `${hover.kind}-${hover.unit.id}`)) {
-      for (const square of blockedSquares(target.x, target.y, target.range, sight, friends, enemies)) {
+      for (const square of blockedSquares(target.x, target.y, target.range, sight, friends, enemies, (x, y) =>
+        inFacingRange(target, x, y, target.range, target.side),
+      )) {
         if (square.x < metrics.minX || square.x > metrics.maxX || square.y < metrics.minY || square.y > metrics.maxY) {
           continue;
         }
@@ -3999,15 +4626,16 @@ export class App {
     };
   }
 
-  private rangeTargets(): Array<{ key: string; x: number; y: number; range: number; kind: 'own' | 'enemy' }> {
-    const targets: Array<{ key: string; x: number; y: number; range: number; kind: 'own' | 'enemy' }> = [];
+  private rangeTargets(): Array<{ key: string; x: number; y: number; range: number; kind: 'own' | 'enemy'; side: ArmySide }> {
+    const targets: Array<{ key: string; x: number; y: number; range: number; kind: 'own' | 'enemy'; side: ArmySide }> = [];
     const add = (unit: FederationUnit, kind: 'own' | 'enemy'): void => {
       const coord = kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit);
       const range = this.rules.getBattalionRuleByShortName(this.chipArmyName(kind), unit.troopCode)?.range;
-      if (!coord || !range) {
+      const side = kind === 'own' ? this.selectedArmySide : this.selectedArmySide === 'A' ? 'B' : 'A';
+      if (!coord || !range || !side) {
         return;
       }
-      targets.push({ key: `${kind}-${unit.id}`, x: coord.x, y: coord.y, range, kind });
+      targets.push({ key: `${kind}-${unit.id}`, x: coord.x, y: coord.y, range, kind, side });
     };
     if (!this.rangeOn) {
       return targets;
@@ -4022,21 +4650,18 @@ export class App {
   }
 
   private rangeBox(
-    target: { x: number; y: number; range: number },
+    target: { x: number; y: number; range: number; side: ArmySide },
     metrics: { cellW: number; cellH: number; axis: number; minX: number; maxX: number; minY: number; maxY: number },
   ): { x: number; y: number; w: number; h: number } | null {
-    const minX = Math.max(metrics.minX, target.x - target.range);
-    const maxX = Math.min(metrics.maxX, target.x + target.range);
-    const minY = Math.max(metrics.minY, target.y - target.range);
-    const maxY = Math.min(metrics.maxY, target.y + target.range);
-    if (minX > maxX || minY > maxY) {
+    const bounds = facingRangeBounds(target, target.range, target.side, metrics.minX, metrics.maxX, metrics.minY, metrics.maxY);
+    if (!bounds) {
       return null;
     }
     return {
-      x: metrics.axis + (minX - metrics.minX) * metrics.cellW,
-      y: metrics.axis + (minY - metrics.minY) * metrics.cellH,
-      w: (maxX - minX + 1) * metrics.cellW,
-      h: (maxY - minY + 1) * metrics.cellH,
+      x: metrics.axis + (bounds.minX - metrics.minX) * metrics.cellW,
+      y: metrics.axis + (bounds.minY - metrics.minY) * metrics.cellH,
+      w: (bounds.maxX - bounds.minX + 1) * metrics.cellW,
+      h: (bounds.maxY - bounds.minY + 1) * metrics.cellH,
     };
   }
 
@@ -4049,19 +4674,13 @@ export class App {
   }
 
   private rangeOutline(
-    targets: Array<{ x: number; y: number; range: number }>,
+    targets: Array<{ x: number; y: number; range: number; side: ArmySide }>,
     metrics: { cellW: number; cellH: number; axis: number; minX: number; maxX: number; minY: number; maxY: number },
   ): string {
     const covered = new Set<string>();
     for (const target of targets) {
-      const minX = Math.max(metrics.minX, target.x - target.range);
-      const maxX = Math.min(metrics.maxX, target.x + target.range);
-      const minY = Math.max(metrics.minY, target.y - target.range);
-      const maxY = Math.min(metrics.maxY, target.y + target.range);
-      for (let y = minY; y <= maxY; y += 1) {
-        for (let x = minX; x <= maxX; x += 1) {
-          covered.add(`${x},${y}`);
-        }
+      for (const square of facingRangeSquares(target, target.range, target.side, metrics.minX, metrics.maxX, metrics.minY, metrics.maxY)) {
+        covered.add(`${square.x},${square.y}`);
       }
     }
     return outlineSquares(covered, metrics);
@@ -4186,7 +4805,7 @@ export class App {
     return this.enemyArmy?.name ?? null;
   }
 
-  protected isArmyChipMode(mode: (typeof this.chipDisplayModes)[number]['value']): mode is ArmyChipMode {
+  protected isArmyChipMode(mode: string): mode is ArmyChipMode {
     return this.armyChipModes.has(mode as ArmyChipMode);
   }
 
@@ -4334,12 +4953,35 @@ export class App {
     if (mode === 'shortName') {
       return unit.troopCode;
     }
+    if (mode === 'men') {
+      return unit.men === null ? '' : String(unit.men);
+    }
+    if (mode === 'headcount') {
+      return this.headcountPercent(unit, kind);
+    }
     if (unit.effectiveness === null) {
       return '';
     }
     const uplift = this.commandEfUplift(unit, kind);
     const total = String(Math.round(unit.effectiveness) + uplift);
     return uplift ? `${total}*` : total;
+  }
+
+  private headcountPercent(unit: FederationUnit, kind: 'own' | 'enemy'): string {
+    if (unit.men === null) {
+      return '';
+    }
+    const army = kind === 'own' ? this.selectedArmy : this.enemyArmy;
+    const maxMen = Math.max(
+      0,
+      ...(army?.units ?? [])
+        .filter((item) => item.troopCode === unit.troopCode)
+        .map((item) => item.men ?? 0),
+    );
+    if (maxMen <= 0) {
+      return '';
+    }
+    return `${Math.round((unit.men / maxMen) * 100)}%`;
   }
 
   private commandEfUplift(unit: FederationUnit, kind: 'own' | 'enemy'): number {
@@ -5258,41 +5900,10 @@ export class App {
   }
 
   private followLeaderDelta(order: number): Coordinate | null {
-    if (!this.isFollowOrder(order) || !this.selectedArmySide) {
+    if (!this.selectedArmySide) {
       return null;
     }
-    const front = this.selectedArmySide === 'A' ? 1 : -1;
-    const left = this.selectedArmySide === 'A' ? 1 : -1;
-    const right = -left;
-    const back = -front;
-    switch (order) {
-      case 41:
-      case 51:
-        return { x: 0, y: back };
-      case 42:
-      case 52:
-        return { x: right, y: back };
-      case 43:
-      case 53:
-        return { x: left, y: 0 };
-      case 44:
-      case 54:
-        return { x: left, y: front };
-      case 45:
-      case 55:
-        return { x: 0, y: front };
-      case 46:
-      case 56:
-        return { x: right, y: front };
-      case 47:
-      case 57:
-        return { x: right, y: 0 };
-      case 48:
-      case 58:
-        return { x: left, y: back };
-      default:
-        return null;
-    }
+    return detachmentDelta(order, this.selectedArmySide);
   }
 
   private chooseFollowLeader(leaderId: number, kind: 'own' | 'enemy'): void {
@@ -5470,7 +6081,7 @@ export class App {
   }
 
   private isFollowOrder(order: number | null): boolean {
-    return order !== null && ((order >= 41 && order <= 48) || (order >= 51 && order <= 58));
+    return detachmentFollowOrder(order);
   }
 
   private isLeaderFederation(unitId: number, leaderId: number): boolean {
@@ -5832,12 +6443,256 @@ export class App {
   }
 
   protected onStrategicPoint(x: number, y: number): boolean {
-    const brief = this.parsedTurn?.battleBrief;
-    if (!brief) {
+    return this.labeledStrategicPoints().some((point) => point.x === x && point.y === y);
+  }
+
+  protected strategicPointMark(x: number, y: number): string {
+    const point = this.labeledStrategicPoints().find((item) => item.x === x && item.y === y);
+    return point ? strategicPointLabel(point) : '';
+  }
+
+  protected sequencePoint(x: number, y: number): number | null {
+    const id = this.highlightedFederationId;
+    if (id === null) {
+      return null;
+    }
+    const row = this.highlightedFederationKind === 'own' ? this.orderRowFor(id) : this.enemyOrderRowFor(id);
+    const side = this.highlightedFederationKind === 'own' ? this.selectedArmySide : this.selectedArmySide === 'A' ? 'B' : 'A';
+    if (!row || !side) {
+      return null;
+    }
+    const targetSide = sequenceForOrder(row.primary.order, row.primary.additionalOrder, side);
+    if (!targetSide) {
+      return null;
+    }
+    const point = this.labeledStrategicPoints().find((item) => item.x === x && item.y === y && item.side === targetSide);
+    if (!point) {
+      return null;
+    }
+    const orderIndex = sequenceIndexes(row.primary.additionalOrder ?? 0).indexOf(point.index);
+    return orderIndex >= 0 ? orderIndex + 1 : null;
+  }
+
+  protected detachmentMark(x: number, y: number): 'ok' | 'miss' | null {
+    return this.cachedDetachmentMarks().get(`${x},${y}`) ?? null;
+  }
+
+  protected pioneerMark(x: number, y: number): 'ok' | 'bad' | null {
+    const id = this.highlightedFederationId;
+    if (id === null || this.highlightedFederationKind !== 'own' || !this.selectedArmySide) {
+      return null;
+    }
+    const row = this.orderRowFor(id);
+    const order = row?.primary.order ?? null;
+    if (order !== 36 && order !== 37) {
+      return null;
+    }
+    const dests = [row?.primary.destination1, row?.primary.destination2];
+    if (!dests.some((dest) => dest?.x === x && dest?.y === y)) {
+      return null;
+    }
+    const problem = pioneerWorkProblem(order, this.selectedArmySide, x, y, this.rows[y - 1]?.[x - 1], (nx, ny) => this.rows[ny - 1]?.[nx - 1]);
+    return problem ? 'bad' : 'ok';
+  }
+
+  protected waitsToAttack(unitId: number, kind: 'own' | 'enemy'): boolean {
+    if (this.chipDisplayMode !== 'startAttack') {
       return false;
     }
-    const matches = (point: { x: number; y: number }) => point.x === x && point.y === y;
-    return brief.deploymentAreaA.strategicPoints.some(matches) || brief.deploymentAreaB.strategicPoints.some(matches);
+    const row = kind === 'own' ? this.orderRowFor(unitId) : this.enemyOrderRowFor(unitId);
+    const start = row?.primary.startAttack ?? 0;
+    return start > 1;
+  }
+
+  protected meleeIllegal(x: number, y: number): boolean {
+    const hover = this.hoveredFed;
+    if (!hover) {
+      return false;
+    }
+    const from = hover.kind === 'own' ? this.displayedOwnCoordinate(hover.unit) : this.displayedEnemyCoordinate(hover.unit);
+    if (!from || !orthogonalAdjacent(from.x, from.y, x, y)) {
+      return false;
+    }
+    const otherKind = hover.kind === 'own' ? 'enemy' : 'own';
+    const other = this.cellChips(x, y).find((chip) => chip.kind === otherKind)?.unit;
+    if (!other) {
+      return false;
+    }
+    return !!this.meleeReason(hover.unit, hover.kind, other, otherKind);
+  }
+
+  protected destOverlay(): Array<{ key: string; x1: number; y1: number; x2: number; y2: number; fire: boolean; blocked: boolean }> {
+    const metrics = this.rangeMetrics();
+    const id = this.highlightedFederationId;
+    if (!this.showMovementPath || !metrics || id === null) {
+      return [];
+    }
+    const kind = this.highlightedFederationKind;
+    const unit = this.federationUnit(id, kind);
+    const row = kind === 'own' ? this.orderRowFor(id) : this.enemyOrderRowFor(id);
+    const start = unit ? (kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit)) : null;
+    if (!row || !start) {
+      return [];
+    }
+    const point = (x: number, y: number) => ({
+      x: metrics.axis + (x - metrics.minX) * metrics.cellW + metrics.cellW / 2,
+      y: metrics.axis + (y - metrics.minY) * metrics.cellH + metrics.cellH / 2,
+    });
+    const lines: Array<{ key: string; x1: number; y1: number; x2: number; y2: number; fire: boolean; blocked: boolean }> = [];
+    const d1 = row.primary.destination1;
+    const d2 = row.primary.destination2;
+    const from = point(start.x, start.y);
+    if (d1.x !== null && d1.y !== null) {
+      const to = point(d1.x, d1.y);
+      lines.push({ key: 'd1', x1: from.x, y1: from.y, x2: to.x, y2: to.y, fire: row.primary.order === 32 && (d2.x === null || d2.y === null), blocked: false });
+      if (d2.x !== null && d2.y !== null) {
+        const shotFrom = row.primary.order === 32 ? point(d1.x, d1.y) : to;
+        const shot = point(d2.x, d2.y);
+        const fire = row.primary.order === 32;
+        const origin = fire ? { x: d1.x, y: d1.y } : { x: d1.x, y: d1.y };
+        lines.push({
+          key: 'd2',
+          x1: fire ? shotFrom.x : to.x,
+          y1: fire ? shotFrom.y : to.y,
+          x2: shot.x,
+          y2: shot.y,
+          fire,
+          blocked: fire
+            ? shotBlocked(
+                origin.x,
+                origin.y,
+                d2.x,
+                d2.y,
+                this.sightCells(),
+                this.sightFriends(kind),
+                this.sightFriends(kind === 'own' ? 'enemy' : 'own'),
+              )
+            : false,
+        });
+      }
+    } else if (row.primary.order === 32 && d2.x !== null && d2.y !== null) {
+      const shot = point(d2.x, d2.y);
+      lines.push({
+        key: 'd2',
+        x1: from.x,
+        y1: from.y,
+        x2: shot.x,
+        y2: shot.y,
+        fire: true,
+        blocked: shotBlocked(start.x, start.y, d2.x, d2.y, this.sightCells(), this.sightFriends(kind), this.sightFriends(kind === 'own' ? 'enemy' : 'own')),
+      });
+    }
+    return lines;
+  }
+
+  private labeledStrategicPoints(): LabeledStrategicPoint[] {
+    if (this.labeledPointCache) {
+      return this.labeledPointCache;
+    }
+    const brief = this.parsedTurn?.battleBrief;
+    const points = brief
+      ? [...labelStrategicPoints('A', brief.deploymentAreaA.strategicPoints), ...labelStrategicPoints('B', brief.deploymentAreaB.strategicPoints)]
+      : [];
+    this.labeledPointCache = points;
+    queueMicrotask(() => {
+      this.labeledPointCache = null;
+    });
+    return points;
+  }
+
+  private cachedDetachmentMarks(): Map<string, 'ok' | 'miss'> {
+    if (this.detachMarkCache) {
+      return this.detachMarkCache;
+    }
+    const marks = this.detachmentMarks();
+    this.detachMarkCache = marks;
+    queueMicrotask(() => {
+      this.detachMarkCache = null;
+    });
+    return marks;
+  }
+
+  private detachmentMarks(): Map<string, 'ok' | 'miss'> {
+    const marks = new Map<string, 'ok' | 'miss'>();
+    const id = this.highlightedFederationId;
+    if (id === null || !this.selectedArmySide) {
+      return marks;
+    }
+    const side = this.highlightedFederationKind === 'own' ? this.selectedArmySide : this.selectedArmySide === 'A' ? 'B' : 'A';
+    const row = this.highlightedFederationKind === 'own' ? this.orderRowFor(id) : this.enemyOrderRowFor(id);
+    const leaderId = row && this.isFollowOrder(row.primary.order) ? row.primary.additionalOrder : id;
+    if (leaderId === null) {
+      return marks;
+    }
+    const leaderCoord =
+      this.highlightedFederationKind === 'own' ? this.placements.get(leaderId) : this.enemyPlacements().get(leaderId);
+    if (!leaderCoord) {
+      return marks;
+    }
+    const followers = (this.highlightedFederationKind === 'own' ? [...this.federationOrders.entries()] : [...(this.sidePlans[side]?.federationOrders.entries() ?? [])]);
+    for (const [fedId, orderRow] of followers) {
+      if (!this.isFollowOrder(orderRow.primary.order) || orderRow.primary.additionalOrder !== leaderId) {
+        continue;
+      }
+      const want = orderRow.primary.order === null ? null : followSquare(leaderCoord, orderRow.primary.order, side);
+      if (!want) {
+        continue;
+      }
+      const actual = this.highlightedFederationKind === 'own' ? this.placements.get(fedId) : this.enemyPlacements().get(fedId);
+      marks.set(`${want.x},${want.y}`, actual && actual.x === want.x && actual.y === want.y ? 'ok' : 'miss');
+    }
+    return marks;
+  }
+
+  private hoverMeleeNotes(unit: FederationUnit, kind: 'own' | 'enemy'): string[] {
+    const from = kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit);
+    if (!from) {
+      return [];
+    }
+    const notes: string[] = [];
+    const others = kind === 'own' ? (this.enemyArmy?.units ?? []) : (this.selectedArmy?.units ?? []);
+    const otherKind = kind === 'own' ? 'enemy' : 'own';
+    for (const other of others) {
+      const coord = otherKind === 'own' ? this.displayedOwnCoordinate(other) : this.displayedEnemyCoordinate(other);
+      if (!coord || !orthogonalAdjacent(from.x, from.y, coord.x, coord.y)) {
+        continue;
+      }
+      const reason = this.meleeReason(unit, kind, other, otherKind);
+      if (reason) {
+        notes.push(`Cannot melee ${other.id}: ${reason}.`);
+      }
+    }
+    return notes;
+  }
+
+  private meleeReason(
+    unit: FederationUnit,
+    kind: 'own' | 'enemy',
+    other: FederationUnit,
+    otherKind: 'own' | 'enemy',
+  ): string | null {
+    const from = kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit);
+    const to = otherKind === 'own' ? this.displayedOwnCoordinate(other) : this.displayedEnemyCoordinate(other);
+    if (!from || !to) {
+      return null;
+    }
+    return meleeBlockReason(
+      this.marchFamily(unit, this.chipArmyName(kind)),
+      this.marchFamily(other, this.chipArmyName(otherKind)),
+      this.rows[from.y - 1]?.[from.x - 1]?.feature ?? 'open',
+      this.rows[to.y - 1]?.[to.x - 1]?.feature ?? 'open',
+    );
+  }
+
+  private enemyPlacements(): Map<number, Coordinate> {
+    const map = new Map<number, Coordinate>();
+    for (const unit of this.enemyArmy?.units ?? []) {
+      const coord = this.displayedEnemyCoordinate(unit);
+      if (coord) {
+        map.set(unit.id, coord);
+      }
+    }
+    return map;
   }
 
   private applySimSheet(setup: SimSheetSetup, fileName = 'the SIM sheet'): void {
@@ -6211,7 +7066,11 @@ export class App {
     }
   }
 
-  private selectMapFederationsInArea(start: { x: number; y: number }, end: { x: number; y: number }): void {
+  private selectMapFederationsInArea(
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+    additive = false,
+  ): void {
     const units = this.selectedArmy?.units ?? [];
     const minX = Math.min(start.x, end.x);
     const maxX = Math.max(start.x, end.x);
@@ -6223,7 +7082,9 @@ export class App {
       .filter((item) => item.coord.x >= minX && item.coord.x <= maxX && item.coord.y >= minY && item.coord.y <= maxY)
       .sort((left, right) => left.coord.y - right.coord.y || left.coord.x - right.coord.x || left.unit.id - right.unit.id)
       .map((item) => item.unit.id);
-    this.selectedMapFederations = picked;
+    this.selectedMapFederations = additive
+      ? [...new Set([...this.selectedMapFederations, ...picked])]
+      : picked;
     this.clearMapDeployAreaMark();
     this.closeUnitMenus();
     if (!picked.length) {
@@ -6233,7 +7094,7 @@ export class App {
     this.selectFederation(picked[0], 'own');
     this.armedFederationId = picked[0];
     const label = this.coordinateLabel(this.activeMapMoveMode());
-    this.statusMessage = `${picked.length} federations selected. Click a coordinate, then shift-click the other corner to set ${label}.`;
+    this.statusMessage = `${picked.length} federations selected. Drag to move them.`;
   }
 
   private addMapFederationToSelection(unitId: number): void {
@@ -6262,14 +7123,22 @@ export class App {
     this.changeDetector.markForCheck();
   }
 
-  private beginMapFederationSelection(coord: Coordinate, unitId: number, shift: boolean): void {
+  private selectOnlyMapFederation(unitId: number, coord: Coordinate): void {
     this.clearDeploySelection();
+    this.selectedMapFederations = [unitId];
     this.mapSelectionStartId = unitId;
     this.mapSelectAnchor = { x: coord.x, y: coord.y };
     this.mapSelectPointer = { x: coord.x, y: coord.y };
-    this.mapSelectHover = shift ? { x: coord.x, y: coord.y } : null;
+    this.mapSelectHover = null;
     this.selectFederation(unitId, 'own');
     this.armedFederationId = unitId;
+    this.statusMessage = `Federation ${unitId} selected.`;
+    this.changeDetector.markForCheck();
+  }
+
+  private beginMapFederationSelection(coord: Coordinate, unitId: number, shift: boolean): void {
+    this.selectOnlyMapFederation(unitId, coord);
+    this.mapSelectHover = shift ? { x: coord.x, y: coord.y } : null;
     this.statusMessage = 'Shift-click the other corner to select the federations in the box.';
     this.changeDetector.markForCheck();
   }
@@ -6341,51 +7210,113 @@ export class App {
     this.changeDetector.markForCheck();
   }
 
-  private onMapFederationDeployClick(event: MouseEvent, x: number, y: number): void {
-    const selected = [...this.selectedMapFederations];
-    if (!selected.length) {
+  private dropTrayGroup(x: number, y: number): void {
+    const group = this.deployGroup;
+    if (!group?.length) {
       return;
     }
-    const mode = this.activeMapMoveMode();
-    const inside = mode === 'xy' ? this.inSelectedSetup(x, y) : this.onMap(x, y);
-    if (!inside) {
-      if (mode === 'xy') {
-        this.clearMapDeployAreaMark();
-        this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
-        return;
+    if (!this.inSelectedSetup(x, y)) {
+      this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
+      return;
+    }
+    this.beginUndo();
+    try {
+      const remaining = [...group];
+      let placed = 0;
+      const zone = this.setupZones[this.selectedArmySide ?? 'A'];
+      const cells: Array<{ x: number; y: number }> = [];
+      for (let row = y; row <= zone.maxY; row += 1) {
+        for (let col = row === y ? x : zone.minX; col <= zone.maxX; col += 1) {
+          if (this.inSelectedSetup(col, row)) {
+            cells.push({ x: col, y: row });
+          }
+        }
       }
-      const started = this.mapDeployAnchor !== null;
-      this.clearMapFederationSelection();
-      if (event.shiftKey && started) {
-        this.warn('Selection cleared. Both clicks must be inside the allowed area.');
+      for (const cell of cells) {
+        if (!remaining.length) {
+          break;
+        }
+        const unitId = remaining[0];
+        if (
+          this.ownByCoord.has(this.coordKey(cell.x, cell.y)) ||
+          this.fortressPlacementRejection(unitId, cell.x, cell.y) ||
+          this.terrainPlacementRejection(unitId, cell.x, cell.y)
+        ) {
+          continue;
+        }
+        if (!this.placeFederation(unitId, cell.x, cell.y, true)) {
+          break;
+        }
+        remaining.shift();
+        placed += 1;
+      }
+      if (!remaining.length) {
+        this.clearDeploySelection();
+        this.armedFederationId = null;
+        this.statusMessage = `Placed ${placed} federations.`;
       } else {
-        this.statusMessage = 'Selection cleared.';
+        this.deployGroup = remaining;
+        this.selectFederation(remaining[0], 'own');
+        this.armedFederationId = remaining[0];
+        this.statusMessage = placed
+          ? `${remaining.length} federations still selected. Click or drag onto the setup zone to place the next.`
+          : `No empty squares from that drop. ${remaining.length} federations still selected.`;
       }
+    } finally {
+      this.endUndo();
+    }
+    this.changeDetector.markForCheck();
+  }
+
+  private returnSelectedToPool(): void {
+    const ids = (
+      this.selectedMapFederations.length
+        ? this.selectedMapFederations
+        : this.highlightedFederationKind === 'own' && this.highlightedFederationId !== null
+          ? [this.highlightedFederationId]
+          : []
+    ).filter((id) => this.placements.has(id));
+    if (!ids.length) {
       return;
     }
-    if (!this.mapDeployAnchor) {
-      this.mapDeployAnchor = { x, y };
-      this.mapDeployPointer = { x, y };
-      this.mapDeployHover = event.shiftKey ? { x, y } : null;
-      this.statusMessage = `${selected.length} federations selected, shift-click the other corner to deploy the group, or click to place the next federation.`;
-      return;
-    }
-    if (!event.shiftKey) {
-      const first = selected[0];
-      this.clearMapFederationSelection();
-      this.selectFederation(first, 'own');
-      this.armedFederationId = first;
-      if (mode === 'xy') {
-        this.placeFederation(first, x, y);
-      } else {
-        this.setDestination(first, mode, x, y);
-        this.statusMessage = `Set ${this.coordinateLabel(mode)} for federation ${first} to ${x}/${y}.`;
+    this.beginUndo();
+    this.markPlanEdited();
+    for (const unitId of ids) {
+      this.releaseFederation(unitId);
+      if (this.lastPlacedFederationId === unitId) {
+        this.lastPlacedFederationId = null;
       }
+    }
+    this.rebuildOccupancyMaps();
+    this.clearAllFederationSelection();
+    this.statusMessage =
+      ids.length === 1
+        ? `Federation ${ids[0]} moved back to tray.`
+        : `${ids.length} federations moved back to tray.`;
+    this.autoSaveDraft();
+    this.endUndo();
+    this.changeDetector.markForCheck();
+  }
+
+  private selectAllPlacedFederations(): void {
+    const ids = (this.selectedArmy?.units ?? [])
+      .filter((unit) => this.placements.has(unit.id))
+      .map((unit) => unit.id);
+    if (!ids.length) {
+      this.statusMessage = 'No placed federations to select.';
+      this.changeDetector.markForCheck();
       return;
     }
-    const start = this.mapDeployAnchor;
-    this.clearMapDeployAreaMark();
-    this.placeMapFederationGroup(selected, start, { x, y }, mode);
+    this.clearDeploySelection();
+    this.selectedMapFederations = ids;
+    this.mapSelectionStartId = ids[0];
+    this.selectFederation(ids[0], 'own');
+    this.armedFederationId = ids[0];
+    const unit = this.federationUnit(ids[0], 'own');
+    const coord = unit ? this.displayedOwnCoordinate(unit) : null;
+    this.mapSelectAnchor = coord ? { x: coord.x, y: coord.y } : null;
+    this.statusMessage = `${ids.length} federations selected.`;
+    this.changeDetector.markForCheck();
   }
 
   private placeMapFederationGroup(
@@ -6487,23 +7418,55 @@ export class App {
 
   private shiftSelectDeployUnit(unitId: number): void {
     this.clearMapFederationSelection();
+    this.clearMapSelectMark();
     if (!this.getUnplacedUnits().some((unit) => unit.id === unitId)) {
       return;
     }
-    const startId = this.nextDeployUnitId();
+    const startId = this.deployRangeAnchor ?? this.nextDeployUnitId();
     this.clearDeployAreaMark();
-    this.deployRangeAnchor = null;
     if (startId === null || startId === unitId) {
       this.deployGroup = null;
       this.selectFederation(unitId, 'own');
       this.armedFederationId = unitId;
+      this.deployRangeAnchor = unitId;
       return;
     }
     const ids = this.unplacedIdsBetween(startId, unitId);
     this.deployGroup = ids;
     this.selectFederation(ids[0], 'own');
     this.armedFederationId = ids[0];
-    this.statusMessage = `${ids.length} units selected, click the beginning of the area, then shift-click the other corner to deploy.`;
+    this.statusMessage = `${ids.length} federations selected. Click or drag onto the setup zone to place them.`;
+  }
+
+  private toggleDeployUnit(unitId: number): void {
+    this.clearMapFederationSelection();
+    this.clearMapSelectMark();
+    if (!this.getUnplacedUnits().some((unit) => unit.id === unitId)) {
+      return;
+    }
+    const current = this.deployGroup?.length
+      ? [...this.deployGroup]
+      : this.armedFederationId !== null && this.getUnplacedUnits().some((unit) => unit.id === this.armedFederationId)
+        ? [this.armedFederationId]
+        : [];
+    const next = current.includes(unitId) ? current.filter((id) => id !== unitId) : [...current, unitId];
+    if (!next.length) {
+      this.clearDeploySelection();
+      this.armedFederationId = null;
+      this.highlightedFederationId = null;
+      this.statusMessage = 'Selection cleared.';
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.deployGroup = next.length > 1 ? next : null;
+    this.deployRangeAnchor = unitId;
+    this.selectFederation(unitId, 'own');
+    this.armedFederationId = unitId;
+    this.statusMessage =
+      next.length === 1
+        ? `Federation ${unitId} selected.`
+        : `${next.length} federations selected. Click or drag onto the setup zone to place them.`;
+    this.changeDetector.markForCheck();
   }
 
   private unplacedIdsBetween(startId: number, endId: number): number[] {
@@ -6521,28 +7484,26 @@ export class App {
       return;
     }
     if (!this.inSelectedSetup(x, y)) {
-      this.clearDeployAreaMark();
       this.warn(`This is not allowed. ${this.setupAreaMessage()}`);
       return;
     }
-    if (!this.deployAreaAnchor) {
-      this.deployAreaAnchor = { x, y };
-      this.deployPointer = { x, y };
-      this.deployAreaHover = event.shiftKey ? { x, y } : null;
-      this.statusMessage = `${group.length} units selected, shift-click the other corner to deploy the group, or click to place the next federation.`;
+    const first = group[0];
+    if (!this.placeFederation(first, x, y, true)) {
       return;
     }
-    if (!event.shiftKey) {
-      const first = group[0];
+    const remaining = group.filter((id) => id !== first && !this.placements.has(id));
+    if (!remaining.length) {
       this.clearDeploySelection();
-      this.selectFederation(first, 'own');
-      this.armedFederationId = first;
-      this.placeFederation(first, x, y);
+      this.armedFederationId = null;
+      this.statusMessage = `Placed federation ${first}.`;
+      this.changeDetector.markForCheck();
       return;
     }
-    const start = this.deployAreaAnchor;
-    this.clearDeployAreaMark();
-    this.placeDeployGroup(start, { x, y });
+    this.deployGroup = remaining;
+    this.selectFederation(remaining[0], 'own');
+    this.armedFederationId = remaining[0];
+    this.statusMessage = `${remaining.length} federations still selected. Click or drag onto the setup zone to place the next.`;
+    this.changeDetector.markForCheck();
   }
 
   protected isDeployAnchor(x: number, y: number): boolean {
@@ -6618,7 +7579,18 @@ export class App {
   }
 
   protected onMapSelectPreviewMove(event: MouseEvent, x: number, y: number): void {
-    if (!this.mapSelectAnchor || this.selectedMapFederations.length) {
+    if (this.mapBandStart) {
+      if (!this.onMap(x, y)) {
+        return;
+      }
+      if (x !== this.mapBandStart.x || y !== this.mapBandStart.y) {
+        this.mapBandMoved = true;
+      }
+      this.mapSelectAnchor = this.mapBandStart;
+      this.setMapSelectPreview({ x, y }, true);
+      return;
+    }
+    if (!this.mapSelectAnchor) {
       return;
     }
     if (!this.onMap(x, y)) {
@@ -6673,6 +7645,10 @@ export class App {
       this.closeKeyboardSettings();
       return;
     }
+    if (event.key === 'Escape' && event.type === 'keydown' && this.saveNotice) {
+      this.closeSaveNotice();
+      return;
+    }
     if (event.key === 'Escape' && event.type === 'keydown' && this.parsedTurn && this.header) {
       if (this.viewMenuOpen) {
         this.viewMenuOpen = false;
@@ -6684,11 +7660,33 @@ export class App {
         this.changeDetector.markForCheck();
         return;
       }
+      if (this.hasMapFederationSelection() || this.deployGroup?.length) {
+        this.clearAllFederationSelection();
+        this.clearDeploySelection();
+        return;
+      }
       if (!this.settingsMenuBlocked()) {
         this.settingsMenuOpen = true;
         this.changeDetector.markForCheck();
         return;
       }
+    }
+    if (
+      event.type === 'keydown' &&
+      (event.ctrlKey || event.metaKey) &&
+      event.shiftKey &&
+      event.key.toLowerCase() === 's'
+    ) {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (!this.canExport() || this.exporting) {
+        return;
+      }
+      event.preventDefault();
+      void this.saveSimSheetAs();
+      return;
     }
     if (
       event.type === 'keydown' &&
@@ -6756,6 +7754,32 @@ export class App {
       this.pasteCopiedOrders();
       return;
     }
+    if (
+      event.type === 'keydown' &&
+      (event.ctrlKey || event.metaKey) &&
+      event.key.toLowerCase() === 'a' &&
+      !event.shiftKey
+    ) {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      event.preventDefault();
+      this.selectAllPlacedFederations();
+      return;
+    }
+    if (event.type === 'keydown' && (event.key === 'Delete' || event.key === 'Backspace')) {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (!this.selectedMapFederations.some((id) => this.placements.has(id))) {
+        return;
+      }
+      event.preventDefault();
+      this.returnSelectedToPool();
+      return;
+    }
     if (event.key !== 'Shift') {
       return;
     }
@@ -6770,7 +7794,7 @@ export class App {
     if (this.mapDeployAnchor && this.selectedMapFederations.length) {
       this.setMapDeployPreview(this.mapDeployPointer, event.type === 'keydown');
     }
-    if (this.mapSelectAnchor && !this.selectedMapFederations.length) {
+    if (this.mapSelectAnchor && !this.mapBandStart) {
       this.setMapSelectPreview(this.mapSelectPointer, event.type === 'keydown');
     }
   }
@@ -7674,6 +8698,7 @@ export class App {
     this.sidePlanSource = { A: 'seed', B: 'seed' };
     this.replayFilledSides.clear();
     this.replayFillDoneSides.clear();
+    this.opponentSimFilledSides.clear();
     this.rows = this.buildRows(this.parsedTurn.mapCells);
     this.ownByCoord = new Map<string, FederationUnit>();
     this.enemyByCoord = new Map<string, FederationUnit>();

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { collectionFileSuffix, collectionFolderFromTurnName, collectionFolderName, collectionSimFileName, collectionTurnFileName, expectedResultsCode, expectedSetupCode, nextTurnShortCode, previousTurnShortCode, simSheetNameMatches, turnArchiveFolder, turnArchiveName, turnDisplayLabel, turnFileMatchesCode, turnKindSuffix, turnNationGame, turnShortCode, turnShortCodeFromName } from './turn-archive-name';
+import { collectionFileSuffix, collectionFolderFromTurnName, collectionFolderName, collectionSimFileName, collectionTurnFileName, expectedResultsCode, expectedSetupCode, isOpponentSimFileName, nextTurnShortCode, opponentSimFileName, opponentSimNameMatches, previousTurnShortCode, simSheetNameMatches, turnArchiveFolder, turnArchiveName, turnDisplayLabel, turnFileMatchesCode, turnKindSuffix, turnNationGame, turnShortCode, turnShortCodeFromName } from './turn-archive-name';
 
 describe('turnArchiveName', () => {
   it('names a setup from the game, state letter, month, and sim', () => {
@@ -51,6 +51,11 @@ describe('turnArchiveName', () => {
     expect(collectionSimFileName('Denmark', 196, 'RS')).toBe('SIM Sheet v0.6-Denmark Sim 196_RS.xlsx');
     expect(collectionSimFileName('Denmark', 196, 'RS', 1)).toBe('SIM Sheet v0.6-Denmark Sim 196_RS_1.xlsx');
     expect(collectionSimFileName('France', 19, 'S', undefined, '136F0109')).toBe('136F0109_Sim19_S.xlsx');
+    expect(opponentSimFileName('136F0109_Sim19_S.xlsx')).toBe('136F0109_Sim19_S_Opp.xlsx');
+    expect(isOpponentSimFileName('136F0109_Sim19_S_Opp.xlsx')).toBe(true);
+    expect(isOpponentSimFileName('136F0109_Sim19_S.xlsx')).toBe(false);
+    expect(opponentSimNameMatches('136F0109_Sim19_RS_Opp.xlsx', 19)).toBe(true);
+    expect(simSheetNameMatches('136F0109_Sim19_S_Opp.xlsx', 'France', 19)).toBe(false);
     expect(collectionSimFileName('France', 19, 'S', 1, '136F0109')).toBe('136F0109_Sim19_S_1.xlsx');
     expect(collectionFolderName('Game: AU-101\nMonth: June 1809\n', '101F0609_Practice sim set up_S.txt')).toBe('101_F');
   });

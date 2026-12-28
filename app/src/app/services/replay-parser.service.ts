@@ -212,7 +212,7 @@ export class ReplayParserService {
     if (this.federationId(token) !== null || token === '..') {
       return null;
     }
-    if (token === '##' || token === 'WW' || token === 'bb' || token === '$$' || token === '**' || token === '//') {
+    if (token === '##' || token === 'WW' || token === 'bb' || token === '$$' || token === '**' || token === '//' || token === 'ii') {
       return token;
     }
     return null;

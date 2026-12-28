@@ -44,6 +44,8 @@ export interface ReplayLaunch {
   simNumber: number | null;
   label: string | null;
   mapCells: MapCell[] | null;
-  strategicPoints: Array<{ x: number; y: number }>;
+  strategicPoints: Array<{ x: number; y: number; side?: 'A' | 'B'; index?: number }>;
   mainTerrain: string | null;
+  entrenchments?: Array<{ x: number; y: number }>;
+  armySide?: ArmySide | null;
 }

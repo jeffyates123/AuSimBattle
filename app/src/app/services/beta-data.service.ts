@@ -97,7 +97,7 @@ export class BetaDataService {
     folder: string,
     fileName: string,
     buffer: ArrayBuffer,
-  ): Promise<{ ok: boolean; error: string | null }> {
+  ): Promise<{ ok: boolean; error: string | null; path: string | null }> {
     const response = await this.request('/api/collection/sheet', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -108,12 +108,17 @@ export class BetaDataService {
       }),
     });
     if (!response) {
-      return { ok: false, error: 'The collection store did not answer.' };
+      return { ok: false, error: 'The collection store did not answer.', path: null };
     }
     if (!response.ok) {
-      return { ok: false, error: await this.readError(response, 'The SIM sheet could not be written.') };
+      return { ok: false, error: await this.readError(response, 'The SIM sheet could not be written.'), path: null };
     }
-    return { ok: true, error: null };
+    try {
+      const body = (await response.json()) as { path?: string };
+      return { ok: true, error: null, path: typeof body.path === 'string' && body.path ? body.path : null };
+    } catch {
+      return { ok: true, error: null, path: null };
+    }
   }
 
   async attachSheet(battleId: string, fileName: string, buffer: ArrayBuffer): Promise<StoreResult> {

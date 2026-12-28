@@ -10,8 +10,8 @@
 }
 
 .app-shell.zoomed {
-  --cell-w: 49.5px;
-  --cell-h: 33px;
+  --cell-w: 33px;
+  --cell-h: 22px;
 }
 
 .app-shell.full-width {
@@ -329,6 +329,12 @@ app-replay .app-shell {
 
 .settings-menu .session-action:disabled {
   color: #7f8da3;
+}
+
+.settings-sep {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid #3f5678;
 }
 
 .settings-hint {
@@ -767,6 +773,20 @@ input[type='date'] {
   border-left: 2px solid #8aa0bc;
 }
 
+.chip-display-picker.deploy-chip-picker {
+  display: grid;
+  grid-template-columns: repeat(4, 56px);
+  gap: 2px 4px;
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+}
+
+.deploy-chip-picker .chip-mode {
+  width: 56px;
+  min-width: 56px;
+}
+
 .map-controls {
   display: flex;
   align-items: flex-start;
@@ -816,6 +836,13 @@ input[type='date'] {
 .map-controls .palette-grid {
   width: 100%;
   padding-left: 0;
+}
+
+.map-view-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-self: start;
 }
 
 .map-view-modes {
@@ -1034,6 +1061,11 @@ span.chip-mode-value {
   min-width: 56px;
 }
 
+.app-shell.full-width .deploy-chip-picker .chip-mode {
+  width: 56px;
+  min-width: 56px;
+}
+
 .app-shell.full-width .chip-mode.split {
   flex-basis: 71px;
   min-width: 71px;
@@ -1075,8 +1107,14 @@ span.chip-mode-value {
   font-size: 0.95rem;
 }
 
-.app-shell.laptop-layout .map-view-modes {
+.app-shell.laptop-layout .map-view-modes,
+.app-shell.laptop-layout .deploy-chip-picker {
   grid-template-columns: repeat(4, 48px);
+}
+
+.app-shell.laptop-layout .deploy-chip-picker .chip-mode {
+  width: 48px;
+  min-width: 48px;
 }
 
 .app-shell.laptop-layout .chip-mode {
@@ -1087,6 +1125,7 @@ span.chip-mode-value {
 
 
 .app-shell.laptop-layout .chip-display-picker button,
+.app-shell.laptop-layout .deploy-chip-picker button,
 .app-shell.laptop-layout .map-view-modes button {
   box-sizing: border-box;
   height: 22px;
@@ -1127,7 +1166,7 @@ span.chip-mode-value {
   max-width: 100%;
 }
 
-.app-shell.laptop-layout .chip-display-picker,
+.app-shell.laptop-layout .chip-display-picker:not(.deploy-chip-picker),
 .app-shell.laptop-layout .map-controls .sheet-fields,
 .app-shell.laptop-layout .map-controls .deploy-panel {
   display: flex;
@@ -1141,6 +1180,14 @@ span.chip-mode-value {
   flex: 1 1 auto;
   min-width: 0;
   max-width: 100%;
+}
+
+.app-shell.laptop-layout .deploy-chip-picker {
+  display: grid;
+  margin-left: 0;
+  padding: 0;
+  border-left: 0;
+  flex: 0 0 auto;
 }
 
 .app-shell.laptop-layout .map-controls .sheet-fields {
@@ -1171,8 +1218,14 @@ span.chip-mode-value {
     min-width: 52px;
   }
 
-  .app-shell.laptop-layout .map-view-modes {
+  .app-shell.laptop-layout .map-view-modes,
+  .app-shell.laptop-layout .deploy-chip-picker {
     grid-template-columns: repeat(4, 44px);
+  }
+
+  .app-shell.laptop-layout .deploy-chip-picker .chip-mode {
+    width: 44px;
+    min-width: 44px;
   }
 }
 
@@ -1236,7 +1289,7 @@ span.chip-mode-value {
     max-width: 100%;
   }
 
-  .app-shell.laptop-layout .chip-display-picker {
+  .app-shell.laptop-layout .chip-display-picker:not(.deploy-chip-picker) {
     display: flex;
     flex-flow: row nowrap;
     margin-left: 4px;
@@ -1245,6 +1298,13 @@ span.chip-mode-value {
     overflow-x: auto;
     max-width: 100%;
     scrollbar-width: none;
+  }
+
+  .app-shell.laptop-layout .deploy-chip-picker {
+    display: grid;
+    margin-left: 0;
+    padding-left: 0;
+    border-left: 0;
   }
 
   .app-shell.laptop-layout .chip-display-picker::-webkit-scrollbar {
@@ -1263,11 +1323,18 @@ span.chip-mode-value {
     min-width: 42px;
   }
 
-  .app-shell.laptop-layout .map-view-modes {
+  .app-shell.laptop-layout .map-view-modes,
+  .app-shell.laptop-layout .deploy-chip-picker {
     grid-template-columns: repeat(4, 40px);
   }
 
+  .app-shell.laptop-layout .deploy-chip-picker .chip-mode {
+    width: 40px;
+    min-width: 40px;
+  }
+
   .app-shell.laptop-layout .chip-display-picker button,
+  .app-shell.laptop-layout .deploy-chip-picker button,
   .app-shell.laptop-layout .map-view-modes button {
     padding: 2px 1px;
     font-size: 10px;
@@ -1275,7 +1342,7 @@ span.chip-mode-value {
 }
 
 @media (max-width: 900px) {
-  .app-shell.laptop-layout .chip-display-picker {
+  .app-shell.laptop-layout .chip-display-picker:not(.deploy-chip-picker) {
     gap: 1px;
     margin-left: 2px;
     padding-left: 4px;
@@ -1293,12 +1360,19 @@ span.chip-mode-value {
     min-width: 40px;
   }
 
-  .app-shell.laptop-layout .map-view-modes {
+  .app-shell.laptop-layout .map-view-modes,
+  .app-shell.laptop-layout .deploy-chip-picker {
     grid-template-columns: repeat(4, 34px);
     gap: 2px;
   }
 
+  .app-shell.laptop-layout .deploy-chip-picker .chip-mode {
+    width: 34px;
+    min-width: 34px;
+  }
+
   .app-shell.laptop-layout .chip-display-picker button,
+  .app-shell.laptop-layout .deploy-chip-picker button,
   .app-shell.laptop-layout .map-view-modes button {
     font-size: 9px;
     padding: 2px 0;
@@ -1423,6 +1497,52 @@ span.chip-mode-value {
   outline-offset: -4px;
 }
 
+.sp-label {
+  position: absolute;
+  top: 1px;
+  left: 2px;
+  z-index: 5;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 2px #000;
+  pointer-events: none;
+}
+
+.cell.sequence-point {
+  outline: 2px solid #ffe082;
+  outline-offset: -2px;
+}
+
+.cell.detach-ok {
+  box-shadow: inset 0 0 0 2px #00c853;
+}
+
+.cell.detach-miss {
+  box-shadow: inset 0 0 0 2px #ff1744;
+}
+
+.cell.pioneer-ok {
+  outline: 2px solid #00c853;
+  outline-offset: -2px;
+}
+
+.cell.pioneer-bad {
+  outline: 2px solid #ff1744;
+  outline-offset: -2px;
+}
+
+.cell.melee-illegal {
+  outline: 2px dashed #ff1744;
+  outline-offset: -2px;
+}
+
+.unit-card.waits-attack {
+  opacity: 0.72;
+  box-shadow: inset 0 0 0 2px #ffe082;
+}
+
 .map-grid.placing-entrenchment .cell {
   cursor: crosshair;
 }
@@ -1498,7 +1618,7 @@ span.chip-mode-value {
   position: absolute;
   width: max(9px, calc(9px * var(--map-scale)));
   height: max(9px, calc(9px * var(--map-scale)));
-  color: #1a1204;
+  color: #ffe14a;
   font-size: max(9px, calc(9px * var(--map-scale)));
   font-style: normal;
   line-height: 1;
@@ -1528,6 +1648,24 @@ span.chip-mode-value {
 .commander-stars i:nth-child(4) {
   right: 0;
   bottom: 0;
+}
+
+.unit-card.commander-fed {
+  outline: 2px solid #ffe14a;
+  outline-offset: -2px;
+}
+
+.commander-chip-star {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  color: #ffe14a;
+  font-size: max(10px, calc(10px * var(--map-scale)));
+  font-style: normal;
+  line-height: 1;
+  text-shadow: 0 0 2px #000, 0 0 1px #000;
+  pointer-events: none;
 }
 
 .selection-box {
@@ -1814,6 +1952,11 @@ span.chip-mode-value {
 
 .error {
   color: #ff8b8b;
+}
+
+.status-line {
+  margin: 4px 0;
+  color: #d7e3f4;
 }
 
 .warning-backdrop {

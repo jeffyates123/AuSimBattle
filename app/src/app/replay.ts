@@ -10,6 +10,16 @@ import { BetaDataService } from './services/beta-data.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
 import { expectedResultsCode, expectedSetupCode, turnArchiveName, turnDisplayLabel, turnNationGame } from './services/turn-archive-name';
 import { blockedSquares } from './services/firing-sight';
+import { facingRangeBounds, facingRangeSquares, inFacingRange } from './services/facing-range';
+import { meleeBlockReason, orthogonalAdjacent } from './services/hand-to-hand';
+import {
+  captureWin,
+  holdCount,
+  labelStrategicPoints,
+  occupyingSide,
+  strategicPointLabel,
+  type LabeledStrategicPoint,
+} from './services/strategic-points';
 import { marchBudget, reachableSquares, type MarchCosts, type MarchFamily, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
 import { HelpService } from './services/help.service';
@@ -46,6 +56,7 @@ export class ReplayComponent implements OnDestroy {
   protected rangeOn = false;
   protected tipsOn = false;
   protected showHeightNumbers = false;
+  protected showMovementPath = false;
   protected hovered: ReplayUnit | null = null;
   protected helpUnit: ReplayUnit | null = null;
   protected tipLeft = 0;
@@ -61,7 +72,9 @@ export class ReplayComponent implements OnDestroy {
   private readonly allFiredOn = new Set<string>();
   private readonly allMelee = new Set<string>();
   private playTimer: ReturnType<typeof setInterval> | null = null;
-  private strategicPoints: Array<{ x: number; y: number }> = [];
+  private strategicPoints: LabeledStrategicPoint[] = [];
+  private setupEntrenchments: Array<{ x: number; y: number }> = [];
+  private entrenched = new Set<string>();
   private parsedBattles: ReplayBattle[] = [];
   private baseCells: MapCell[] = [];
   private knownHeights = false;
@@ -82,6 +95,7 @@ export class ReplayComponent implements OnDestroy {
   ) {
     this.layout.syncToWindow();
     this.showHeightNumbers = this.readShowHeightNumbers();
+    this.showMovementPath = this.readShowMovementPath();
     this.launch = this.handoff.launch;
     if (!this.launch && this.handoff.setupText) {
       this.launch = this.readSetupLaunch(this.handoff.setupText);
@@ -251,6 +265,7 @@ export class ReplayComponent implements OnDestroy {
         mapCells: null,
         strategicPoints: [],
         mainTerrain: null,
+        entrenchments: [],
       };
     }
     this.handoff.rememberResults(text, this.pendingTurnName || 'battle.txt');
@@ -267,10 +282,13 @@ export class ReplayComponent implements OnDestroy {
         simNumber: turn.simNumber,
         label: `${turn.header.state ?? 'Sim'} ${turn.simNumber}`,
         mapCells: turn.mapCells.map((cell) => ({ ...cell })),
-        strategicPoints: [...brief.deploymentAreaA.strategicPoints, ...brief.deploymentAreaB.strategicPoints].map((point) => ({
-          ...point,
-        })),
+        strategicPoints: [
+          ...labelStrategicPoints('A', brief.deploymentAreaA.strategicPoints),
+          ...labelStrategicPoints('B', brief.deploymentAreaB.strategicPoints),
+        ],
         mainTerrain: brief.mainTerrain,
+        entrenchments: this.launch?.entrenchments ?? [],
+        armySide: turn.header.army === 'Army B' ? 'B' : 'A',
       };
     } catch {
       return null;
@@ -297,6 +315,7 @@ export class ReplayComponent implements OnDestroy {
         mapCells: null,
         strategicPoints: [],
         mainTerrain: null,
+        entrenchments: [],
       };
     }
     this.message = '';
@@ -407,6 +426,49 @@ export class ReplayComponent implements OnDestroy {
     this.tipsOn = !this.tipsOn;
   }
 
+  protected toggleMovementPath(): void {
+    this.showMovementPath = !this.showMovementPath;
+    this.storeShowMovementPath();
+    this.changeDetector.markForCheck();
+  }
+
+  protected movementPath(): { points: string; color: string; dots: Array<{ key: string; x: number; y: number }> } | null {
+    if (!this.showMovementPath) {
+      return null;
+    }
+    const selected = this.helpUnit ?? this.hovered;
+    if (!selected) {
+      return null;
+    }
+    const metrics = this.replayMetrics();
+    const dots: Array<{ key: string; x: number; y: number }> = [];
+    let last = '';
+    for (let index = 0; index <= this.frameIndex; index += 1) {
+      const unit = this.frames[index]?.units.find((item) => item.side === selected.side && item.id === selected.id);
+      if (!unit) {
+        continue;
+      }
+      const key = `${unit.x},${unit.y}`;
+      if (key === last) {
+        continue;
+      }
+      last = key;
+      dots.push({
+        key: `${index}:${key}`,
+        x: metrics.axis + (unit.x - 1) * metrics.cellW + metrics.cellW / 2,
+        y: metrics.axis + (unit.y - 1) * metrics.cellH + metrics.cellH / 2,
+      });
+    }
+    if (dots.length < 2) {
+      return null;
+    }
+    return {
+      points: dots.map((dot) => `${dot.x},${dot.y}`).join(' '),
+      color: selected.side === 'A' ? '#c62828' : '#1565c0',
+      dots,
+    };
+  }
+
   protected toggleHelp(): void {
     this.help.toggle();
     this.changeDetector.markForCheck();
@@ -421,6 +483,11 @@ export class ReplayComponent implements OnDestroy {
   protected boardCellHeight(): number {
     this.queueMapRowFit();
     return this.mapRowHeight;
+  }
+
+  protected rangeViewBox(): string {
+    const metrics = this.replayMetrics();
+    return `0 0 ${metrics.width} ${metrics.height}`;
   }
 
   protected fillsWindow(): boolean {
@@ -565,9 +632,7 @@ export class ReplayComponent implements OnDestroy {
     if (!this.rangeOn) {
       return [];
     }
-    const cellW = 33;
-    const cellH = 22;
-    const axis = 22;
+    const { cellW, cellH, axis } = this.replayMetrics();
     const sight = this.rows.flat().map((cell) => ({
       x: cell.x,
       y: cell.y,
@@ -586,7 +651,9 @@ export class ReplayComponent implements OnDestroy {
       const units = this.frames[this.frameIndex]?.units ?? [];
       const friends = units.filter((other) => other.side === unit.side).map((other) => ({ x: other.x, y: other.y }));
       const enemies = units.filter((other) => other.side !== unit.side).map((other) => ({ x: other.x, y: other.y }));
-      for (const square of blockedSquares(unit.x, unit.y, range, sight, friends, enemies)) {
+      for (const square of blockedSquares(unit.x, unit.y, range, sight, friends, enemies, (x, y) =>
+        inFacingRange(unit, x, y, range, unit.side),
+      )) {
         const pixel = `${square.x},${square.y}`;
         if (seen.has(pixel)) {
           continue;
@@ -621,19 +688,17 @@ export class ReplayComponent implements OnDestroy {
     if (!range) {
       return null;
     }
-    const cellW = 33;
-    const cellH = 22;
-    const axis = 22;
-    const minX = Math.max(1, unit.x - range);
-    const maxX = Math.min(45, unit.x + range);
-    const minY = Math.max(1, unit.y - range);
-    const maxY = Math.min(40, unit.y + range);
+    const { cellW, cellH, axis } = this.replayMetrics();
+    const bounds = facingRangeBounds(unit, range, unit.side, 1, 45, 1, 40);
+    if (!bounds) {
+      return null;
+    }
     return {
       key: `${unit.side}-${unit.id}`,
-      x: axis + (minX - 1) * cellW,
-      y: axis + (minY - 1) * cellH,
-      w: (maxX - minX + 1) * cellW,
-      h: (maxY - minY + 1) * cellH,
+      x: axis + (bounds.minX - 1) * cellW,
+      y: axis + (bounds.minY - 1) * cellH,
+      w: (bounds.maxX - bounds.minX + 1) * cellW,
+      h: (bounds.maxY - bounds.minY + 1) * cellH,
       color: unit.side === 'A' ? '#ef9a9a' : '#90caf9',
     };
   }
@@ -661,19 +726,17 @@ export class ReplayComponent implements OnDestroy {
     if (!range) {
       return null;
     }
-    const cellW = 33;
-    const cellH = 22;
-    const axis = 22;
-    const minX = Math.max(1, unit.x - range);
-    const maxX = Math.min(45, unit.x + range);
-    const minY = Math.max(1, unit.y - range);
-    const maxY = Math.min(40, unit.y + range);
+    const { cellW, cellH, axis } = this.replayMetrics();
+    const bounds = facingRangeBounds(unit, range, unit.side, 1, 45, 1, 40);
+    if (!bounds) {
+      return null;
+    }
     return {
       key: `${estimate ? 'est' : 'now'}-${unit.side}-${unit.id}`,
-      x: axis + (minX - 1) * cellW,
-      y: axis + (minY - 1) * cellH,
-      w: (maxX - minX + 1) * cellW,
-      h: (maxY - minY + 1) * cellH,
+      x: axis + (bounds.minX - 1) * cellW,
+      y: axis + (bounds.minY - 1) * cellH,
+      w: (bounds.maxX - bounds.minX + 1) * cellW,
+      h: (bounds.maxY - bounds.minY + 1) * cellH,
       color: unit.side === 'A' ? '#c62828' : '#1565c0',
       estimate,
     };
@@ -711,7 +774,7 @@ export class ReplayComponent implements OnDestroy {
                       ? 'wall'
                       : 'clear',
           height: cell.height === 0 ? 10 : cell.height,
-          entrenched: false,
+          entrenched: this.hasEntrenchment(cell.x, cell.y),
         });
       }
     }
@@ -725,21 +788,28 @@ export class ReplayComponent implements OnDestroy {
       if (!range) {
         continue;
       }
-      const minX = Math.max(1, unit.x - range);
-      const maxX = Math.min(45, unit.x + range);
-      const minY = Math.max(1, unit.y - range);
-      const maxY = Math.min(40, unit.y + range);
-      for (let y = minY; y <= maxY; y += 1) {
-        for (let x = minX; x <= maxX; x += 1) {
-          covered.add(`${x},${y}`);
-        }
+      for (const square of facingRangeSquares(unit, range, unit.side)) {
+        covered.add(`${square.x},${square.y}`);
       }
     }
     return outlineSquares(covered, this.replayMetrics());
   }
 
   private replayMetrics() {
-    return { cellW: 33, cellH: 22, axis: 22, minX: 1, maxX: 45, minY: 1, maxY: 40 };
+    const cellW = this.boardCellWidth();
+    const cellH = this.boardCellHeight();
+    const axis = 22;
+    return {
+      cellW,
+      cellH,
+      axis,
+      minX: 1,
+      maxX: 45,
+      minY: 1,
+      maxY: 40,
+      width: axis + 45 * cellW,
+      height: axis + 40 * cellH,
+    };
   }
 
   private unitMarchSquares(unit: ReplayUnit, start: ReplayUnit): Set<string> {
@@ -857,7 +927,22 @@ export class ReplayComponent implements OnDestroy {
       { label: 'TS', value: specs || '—' },
       { label: 'Headcount', value: String(unit.men) },
       { label: 'Army', value: unit.armyName },
+      ...this.replayMeleeNotes(unit),
     ];
+  }
+
+  private replayMeleeNotes(unit: ReplayUnit): Array<{ label: string; value: string }> {
+    const notes: Array<{ label: string; value: string }> = [];
+    for (const other of this.frames[this.frameIndex]?.units ?? []) {
+      if (other.side === unit.side || !orthogonalAdjacent(unit.x, unit.y, other.x, other.y)) {
+        continue;
+      }
+      const reason = this.replayMeleeReason(unit, other);
+      if (reason) {
+        notes.push({ label: notes.length ? '' : 'Melee', value: `Cannot melee ${other.id}: ${reason}.` });
+      }
+    }
+    return notes;
   }
 
   protected tipCombat(): Array<{ id: string; text: string }> {
@@ -924,7 +1009,7 @@ export class ReplayComponent implements OnDestroy {
 
   protected cellLabel(cell: MapCell): string {
     if (!this.knownHeights) {
-      if (cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$' || cell.token === '**' || cell.token === '//') {
+      if (cell.token === '##' || cell.token === 'WW' || cell.token === 'bb' || cell.token === '$$' || cell.token === '**' || cell.token === '//' || cell.token === 'ii') {
         return cell.token;
       }
       return '';
@@ -941,6 +1026,22 @@ export class ReplayComponent implements OnDestroy {
       return localStorage.getItem('ausim.show-height-numbers') === 'on';
     } catch {
       return false;
+    }
+  }
+
+  private readShowMovementPath(): boolean {
+    try {
+      return localStorage.getItem('ausim.show-movement-path') === 'on';
+    } catch {
+      return false;
+    }
+  }
+
+  private storeShowMovementPath(): void {
+    try {
+      localStorage.setItem('ausim.show-movement-path', this.showMovementPath ? 'on' : 'off');
+    } catch {
+      // Ignore a blocked store. The choice still lasts for this visit.
     }
   }
 
@@ -976,6 +1077,87 @@ export class ReplayComponent implements OnDestroy {
     return this.strategicPoints.some((point) => point.x === x && point.y === y);
   }
 
+  protected strategicPointMark(x: number, y: number): string {
+    const point = this.strategicPoints.find((item) => item.x === x && item.y === y);
+    if (!point) {
+      return '';
+    }
+    const holder = occupyingSide(x, y, this.frames[this.frameIndex]?.units ?? []);
+    return holder ? `${strategicPointLabel(point)}:${holder}` : strategicPointLabel(point);
+  }
+
+  protected hasEntrenchment(x: number, y: number): boolean {
+    return this.entrenchedKeys().has(`${x},${y}`);
+  }
+
+  protected holdLabel(): string {
+    if (!this.strategicPoints.length) {
+      return '';
+    }
+    const side = this.loadedArmySide();
+    if (!side) {
+      return '';
+    }
+    const units = this.frames[this.frameIndex]?.units ?? [];
+    const held = holdCount(this.strategicPoints, units, side);
+    return `Army ${side}: Hold ${held.own}/3, Taken ${held.enemy}/3`;
+  }
+
+  protected captureWinLabel(): string {
+    if (!this.strategicPoints.length) {
+      return '';
+    }
+    const win = captureWin(this.strategicPoints, this.frames[this.frameIndex]?.units ?? []);
+    return win ? `Capture win ${win}` : '';
+  }
+
+  private loadedArmySide(): ArmySide | null {
+    if (this.launch?.armySide === 'A' || this.launch?.armySide === 'B') {
+      return this.launch.armySide;
+    }
+    const text = this.handoff.setupText;
+    if (!text) {
+      return null;
+    }
+    try {
+      return this.turnParser.parse(text).header.army === 'Army B' ? 'B' : 'A';
+    } catch {
+      return null;
+    }
+  }
+
+  protected meleeIllegal(x: number, y: number): boolean {
+    const hover = this.hovered;
+    if (!hover || !orthogonalAdjacent(hover.x, hover.y, x, y)) {
+      return false;
+    }
+    const other = this.unitsAt(x, y).find((unit) => unit.side !== hover.side);
+    if (!other) {
+      return false;
+    }
+    return !!this.replayMeleeReason(hover, other);
+  }
+
+  private replayMeleeReason(unit: ReplayUnit, other: ReplayUnit): string | null {
+    return meleeBlockReason(
+      this.marchFamily(unit),
+      this.marchFamily(other),
+      this.rows[unit.y - 1]?.[unit.x - 1]?.feature ?? 'open',
+      this.rows[other.y - 1]?.[other.x - 1]?.feature ?? 'open',
+    );
+  }
+
+  private normalizeStrategicPoints(
+    points: Array<{ x: number; y: number; side?: ArmySide; index?: number }>,
+  ): LabeledStrategicPoint[] {
+    if (points.every((point) => point.side && point.index)) {
+      return points.map((point) => ({ x: point.x, y: point.y, side: point.side as ArmySide, index: point.index as number }));
+    }
+    const a = points.filter((point) => point.y <= 20);
+    const b = points.filter((point) => point.y > 20);
+    return [...labelStrategicPoints('A', a), ...labelStrategicPoints('B', b)];
+  }
+
   protected cellShadow(cell: MapCell): string {
     if (!cell.token.startsWith('$')) {
       return '';
@@ -997,7 +1179,8 @@ export class ReplayComponent implements OnDestroy {
     this.frames = battle.frames;
     this.frameIndex = 0;
     this.helpUnit = null;
-    this.strategicPoints = useSetup ? (this.launch?.strategicPoints ?? []) : [];
+    this.strategicPoints = useSetup ? this.normalizeStrategicPoints(this.launch?.strategicPoints ?? []) : [];
+    this.setupEntrenchments = useSetup ? (this.launch?.entrenchments ?? []) : [];
     this.knownHeights = useSetup && !!this.launch?.mapCells?.length;
     const cells = this.knownHeights && this.launch?.mapCells ? this.launch.mapCells : this.greenMap();
     this.baseCells = cells.map((cell) => ({ ...cell }));
@@ -1024,6 +1207,7 @@ export class ReplayComponent implements OnDestroy {
       return { ...cell, feature, token: `${token[0]}${digit}` };
     });
     this.rows = this.buildRows(cells);
+    this.rebuildEntrenchments();
     this.rebuildUnits();
     this.rebuildAllCombat();
     this.refreshHover();
@@ -1048,7 +1232,26 @@ export class ReplayComponent implements OnDestroy {
     if (token === '$$') {
       return 'special';
     }
+    if (token === 'ii') {
+      return 'open';
+    }
     return 'open';
+  }
+
+  private entrenchedKeys(): Set<string> {
+    return this.entrenched;
+  }
+
+  private rebuildEntrenchments(): void {
+    this.entrenched.clear();
+    for (const slot of this.setupEntrenchments) {
+      this.entrenched.add(`${slot.x},${slot.y}`);
+    }
+    for (const mark of this.frames[this.frameIndex]?.terrain ?? []) {
+      if (mark.token === 'ii') {
+        this.entrenched.add(`${mark.x},${mark.y}`);
+      }
+    }
   }
 
   private rebuildUnits(): void {
@@ -1189,6 +1392,9 @@ export class ReplayComponent implements OnDestroy {
           continue;
         }
         if (contact.kind === 'melee') {
+          if (!this.legalReplayMelee(unit, otherSide, contact.id, units)) {
+            continue;
+          }
           this.allMelee.add(this.unitKey(unit));
           this.allMelee.add(otherKey);
         } else {
@@ -1213,6 +1419,9 @@ export class ReplayComponent implements OnDestroy {
       }
     };
     for (const contact of unit.contacts) {
+      if (contact.kind === 'melee' && !this.legalReplayMelee(unit, otherSide, contact.id, units)) {
+        continue;
+      }
       add(contact.kind === 'melee' ? this.meleeKeys : this.fireOut, otherSide, contact.id);
     }
     for (const other of units) {
@@ -1221,10 +1430,18 @@ export class ReplayComponent implements OnDestroy {
       }
       for (const contact of other.contacts) {
         if (contact.id === unit.id) {
+          if (contact.kind === 'melee' && !this.legalReplayMelee(unit, other.side, other.id, units)) {
+            continue;
+          }
           add(contact.kind === 'melee' ? this.meleeKeys : this.fireIn, other.side, other.id);
         }
       }
     }
+  }
+
+  private legalReplayMelee(unit: ReplayUnit, side: ArmySide, id: number, units: ReplayUnit[]): boolean {
+    const other = units.find((item) => item.side === side && item.id === id);
+    return !other || !this.replayMeleeReason(unit, other);
   }
 
   private refreshHover(): void {

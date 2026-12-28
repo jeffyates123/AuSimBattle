@@ -79,6 +79,59 @@ describe('ExcelExportService.readSetup', () => {
     }
   });
 
+  it('finds a SIM sheet for either country in the same game', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/collection/index') || url.includes('collection/index.json')) {
+        return new Response(
+          JSON.stringify({
+            folders: {
+              '124_D': { sheets: [] },
+              '124_B': { sheets: ['124B0113_Sim196_S.xlsx'] },
+              '136_F': { sheets: ['136F0109_Sim196_S.xlsx'] },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    try {
+      await expect(service.gameHasSimSheet('124', 196)).resolves.toBe(true);
+      await expect(service.gameHasSimSheet('124', 201)).resolves.toBe(false);
+      await expect(service.gameHasSimSheet('102', 196)).resolves.toBe(false);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('finds an opponent SIM sheet and leaves it out of the player sheet list', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/collection/index') || url.includes('collection/index.json')) {
+        return new Response(
+          JSON.stringify({
+            folders: {
+              '124_D': { sheets: ['124D0113_Sim196_S.xlsx', '124D0113_Sim196_S_Opp.xlsx'] },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    try {
+      const header = { state: 'Denmark', gameId: 'AU-124', simulationNumber: 196 } as BattleHeader;
+      await expect(service.matchingFileNames(header, '124_D')).resolves.toEqual(['124D0113_Sim196_S.xlsx']);
+      await expect(service.matchingOpponentFileNames(header, '124_D')).resolves.toEqual(['124D0113_Sim196_S_Opp.xlsx']);
+      await expect(service.gameHasSimSheet('124', 196)).resolves.toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
   it('ignores a browser-only copy when the file is not on disk', async () => {
     const header = {
       state: 'Denmark',
@@ -293,5 +346,12 @@ describe('ExcelExportService.readSetup', () => {
     const filledTable = await filledZip.file('xl/tables/table1.xml')?.async('string');
     const templateTable = await JSZip.loadAsync(template).then((zip) => zip.file('xl/tables/table1.xml')?.async('string'));
     expect(filledTable).toBe(templateTable);
+  });
+
+  it('treats a cancelled save dialog as cancelled', async () => {
+    const picker = vi.fn().mockRejectedValue(new DOMException('The user aborted a request.', 'AbortError'));
+    Object.defineProperty(window, 'showSaveFilePicker', { configurable: true, value: picker });
+    await expect(service.pickSaveFile('124D0113_Sim196_RS.xlsx')).resolves.toEqual({ kind: 'cancelled' });
+    expect(picker).toHaveBeenCalled();
   });
 });

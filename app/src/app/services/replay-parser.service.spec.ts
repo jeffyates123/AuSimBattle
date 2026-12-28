@@ -23,6 +23,7 @@ function report(): string {
     '16,16': '##',
     '17,16': 'WW',
     '18,16': 'bb',
+    '19,16': 'ii',
   });
   const round = battlefield({ '11,14': '__1', '30,20': '2..', '16,16': '##', '17,16': 'WW', '18,16': 'bb' });
   const other = battlefield({ '15,15': '4' });
@@ -76,6 +77,7 @@ describe('ReplayParserService', () => {
       { x: 16, y: 16, token: '##' },
       { x: 17, y: 16, token: 'WW' },
       { x: 18, y: 16, token: 'bb' },
+      { x: 19, y: 16, token: 'ii' },
     ]);
 
     const round = battle.frames[1];

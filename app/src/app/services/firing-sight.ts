@@ -19,6 +19,7 @@ export function blockedSquares(
   cells: SightCell[],
   friends: SightFriend[] = [],
   enemies: SightFriend[] = [],
+  inRange?: (x: number, y: number) => boolean,
 ): Array<{ x: number; y: number }> {
   if (range < 1) {
     return [];
@@ -36,11 +37,38 @@ export function blockedSquares(
     if (distance < 1 || distance > range) {
       continue;
     }
+    if (inRange && !inRange(cell.x, cell.y)) {
+      continue;
+    }
     if (lineBlocked(origin, cell, byKey, friendKeys, enemyKeys)) {
       blocked.push({ x: cell.x, y: cell.y });
     }
   }
   return blocked;
+}
+
+export function shotBlocked(
+  originX: number,
+  originY: number,
+  targetX: number,
+  targetY: number,
+  cells: SightCell[],
+  friends: SightFriend[] = [],
+  enemies: SightFriend[] = [],
+): boolean {
+  const byKey = new Map(cells.map((cell) => [`${cell.x},${cell.y}`, cell]));
+  const origin = byKey.get(`${originX},${originY}`);
+  const target = byKey.get(`${targetX},${targetY}`);
+  if (!origin || !target) {
+    return true;
+  }
+  return lineBlocked(
+    origin,
+    target,
+    byKey,
+    new Set(friends.map((friend) => `${friend.x},${friend.y}`)),
+    new Set(enemies.map((enemy) => `${enemy.x},${enemy.y}`)),
+  );
 }
 
 function lineBlocked(

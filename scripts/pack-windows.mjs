@@ -127,6 +127,7 @@ async function writeUpdateNote() {
     `Version ${await readAppVersion()}`,
     '',
     'Run "Start AuSim.bat" to launch AuSim in Chrome.',
+    'Save SIM writes Excel files under Austerlitz-Sim-Battle-Turns, next to Start AuSim.bat.',
     '',
     'Update steps:',
     '- Replace runtime, app, server, Start AuSim.bat, and UPDATE.txt with newer files.',

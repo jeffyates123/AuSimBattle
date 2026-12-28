@@ -82,20 +82,24 @@ export function createCollectionStore({ collectionRoot, publicRoot = null }) {
     if (!publicRoot) {
       return;
     }
-    const collectionDir = path.join(publicRoot, 'collection', folder);
-    await fs.mkdir(collectionDir, { recursive: true });
-    await fs.writeFile(path.join(collectionDir, fileName), bytes);
-    if (sheetName.test(fileName)) {
-      const sheetsDir = path.join(publicRoot, 'sim-sheets');
-      await fs.mkdir(sheetsDir, { recursive: true });
-      await fs.writeFile(path.join(sheetsDir, fileName), bytes);
+    try {
+      const collectionDir = path.join(publicRoot, 'collection', folder);
+      await fs.mkdir(collectionDir, { recursive: true });
+      await fs.writeFile(path.join(collectionDir, fileName), bytes);
+      if (sheetName.test(fileName)) {
+        const sheetsDir = path.join(publicRoot, 'sim-sheets');
+        await fs.mkdir(sheetsDir, { recursive: true });
+        await fs.writeFile(path.join(sheetsDir, fileName), bytes);
+      }
+      await fs.mkdir(path.join(publicRoot, 'collection'), { recursive: true });
+      await fs.writeFile(
+        path.join(publicRoot, 'collection', 'index.json'),
+        `${JSON.stringify(await readIndex(), null, 2)}\n`,
+        'utf8',
+      );
+    } catch (error) {
+      console.error('Public collection copy failed.', error);
     }
-    await fs.mkdir(path.join(publicRoot, 'collection'), { recursive: true });
-    await fs.writeFile(
-      path.join(publicRoot, 'collection', 'index.json'),
-      `${JSON.stringify(await readIndex(), null, 2)}\n`,
-      'utf8',
-    );
   }
 
   async function readFile(folder, fileName) {
@@ -141,8 +145,9 @@ export function createCollectionStore({ collectionRoot, publicRoot = null }) {
     const safeFolder = assertFolder(folder);
     const safeName = assertFileName(fileName, 'sheet');
     const dir = await ensureFolder(safeFolder);
+    const target = path.join(dir, safeName);
     try {
-      await fs.writeFile(path.join(dir, safeName), bytes);
+      await fs.writeFile(target, bytes);
     } catch (error) {
       if (error && (error.code === 'EBUSY' || error.code === 'EPERM' || error.code === 'EACCES')) {
         throw new Error('The SIM sheet is open in another program. Close it and save again.');
@@ -150,7 +155,7 @@ export function createCollectionStore({ collectionRoot, publicRoot = null }) {
       throw error;
     }
     await writePublicCopy(safeFolder, safeName, bytes);
-    return { folder: safeFolder, fileName: safeName };
+    return { folder: safeFolder, fileName: safeName, path: target };
   }
 
   return { readIndex, readFile, writeTurn, writeSheet };

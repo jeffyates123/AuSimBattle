@@ -81,7 +81,7 @@
           class="mode-toggle"
           [class.active]="rangeOn"
           [attr.aria-pressed]="rangeOn"
-          title="RG shows firing range and march.&#10;Red line: army A firing range.&#10;Blue line: army B firing range.&#10;Dashed orange line: how far that army can march from where they are now.&#10;Hover a federation to show only that federation:&#10;Light red or blue box: that federation's current firing range.&#10;Dashed light red or blue box: firing range from where it stood when the bound started.&#10;Bright squares: hidden by line of sight.&#10;Solid gold line: that federation's march this bound."
+          title="RG shows firing range and march.&#10;Red line: army A firing range, facing down the map.&#10;Blue line: army B firing range, facing up the map.&#10;Dashed orange line: how far that army can march from where they are now.&#10;Hover a federation to show only that federation:&#10;Light red or blue box: that federation's current firing range to either side and in front.&#10;Dashed light red or blue box: firing range from where it stood when the bound started.&#10;Bright squares: hidden by line of sight.&#10;Solid gold line: that federation's march this bound."
           (click)="toggleRange()"
         >RG</button>
         <button
@@ -95,11 +95,22 @@
         <button
           type="button"
           class="mode-toggle"
+          [class.active]="showMovementPath"
+          [attr.aria-pressed]="showMovementPath"
+          title="Show or hide the movement path of the selected federation"
+          (click)="toggleMovementPath()"
+        >Path</button>
+        <button
+          type="button"
+          class="mode-toggle"
           [class.active]="help.on()"
           [attr.aria-pressed]="help.on()"
           title="Show or hide order help. Click a federation to see its order."
           (click)="toggleHelp()"
         >Help</button>
+        @if (holdLabel()) {
+          <span class="replay-hold">{{ holdLabel() }}</span>
+        }
         <div class="replay-chip-modes" role="radiogroup" aria-label="Federation chip display">
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedNo'" [class.active]="chipMode === 'fedNo'" (click)="chipMode = 'fedNo'">No</button>
           <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedType'" [class.active]="chipMode === 'fedType'" (click)="chipMode = 'fedType'">Ty</button>
@@ -123,6 +134,9 @@
         <span>{{ frameLabel() }}</span>
         @if (moraleLabel()) {
           <span>{{ moraleLabel() }}</span>
+        }
+        @if (captureWinLabel()) {
+          <span>{{ captureWinLabel() }}</span>
         }
         @if (battle.winner) {
           <span>Winner: {{ battle.winner }}</span>
@@ -162,8 +176,13 @@
               [class.zone-w]="onZoneEdge(cell, 'w')"
               [class.zone-e]="onZoneEdge(cell, 'e')"
               [class.strategic]="onStrategicPoint(cell.x, cell.y)"
+              [class.entrenched]="hasEntrenchment(cell.x, cell.y)"
               [class.combat-cell]="cellLinked(cell.x, cell.y)"
+              [class.melee-illegal]="meleeIllegal(cell.x, cell.y)"
             >
+              @if (strategicPointMark(cell.x, cell.y); as mark) {
+                <span class="sp-label">{{ mark }}</span>
+              }
               @if (unitsAt(cell.x, cell.y); as occupants) {
                 @if (occupants.length) {
                   <div class="cell-chips" [class.stacked]="occupants.length > 1">
@@ -200,7 +219,7 @@
           }
         }
       </div>
-      <svg class="range-overlay" viewBox="0 0 1507 902" aria-hidden="true">
+      <svg class="range-overlay" [attr.viewBox]="rangeViewBox()" preserveAspectRatio="none" aria-hidden="true">
         @for (border of rangeBorders(); track border.key) {
           <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
         }
@@ -220,6 +239,12 @@
         }
         @if (hoverRange(); as hover) {
           <rect [attr.x]="hover.x" [attr.y]="hover.y" [attr.width]="hover.w" [attr.height]="hover.h" fill="none" [attr.stroke]="hover.color" stroke-width="5" />
+        }
+        @if (movementPath(); as path) {
+          <polyline class="unit-path" [attr.points]="path.points" fill="none" [attr.stroke]="path.color" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />
+          @for (dot of path.dots; track dot.key) {
+            <circle [attr.cx]="dot.x" [attr.cy]="dot.y" r="3.5" [attr.fill]="path.color" />
+          }
         }
       </svg>
       </div>

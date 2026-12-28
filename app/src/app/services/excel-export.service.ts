@@ -4,7 +4,7 @@ import JSZip from 'jszip';
 import { BattleHeader, FederationOrder } from '../models/battle';
 import { ArmySide, Coordinate } from '../models/turn';
 import { simSheetValidationResults, SimSheetValidationRow } from './sim-sheet-validation';
-import { simSheetNameMatches } from './turn-archive-name';
+import { isOpponentSimFileName, opponentSimNameMatches, simSheetNameMatches } from './turn-archive-name';
 
 export interface SimSheetPlacement {
   id: number;
@@ -55,6 +55,48 @@ export class ExcelExportService {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     this.downloadBlob(blob, fileName);
+  }
+
+  async pickSaveFile(suggestedName: string): Promise<
+    { kind: 'handle'; handle: FileSystemFileHandle } | { kind: 'download' } | { kind: 'cancelled' }
+  > {
+    const picker = (
+      window as Window & {
+        showSaveFilePicker?: (options: {
+          suggestedName: string;
+          types: Array<{ description: string; accept: Record<string, string[]> }>;
+        }) => Promise<FileSystemFileHandle>;
+      }
+    ).showSaveFilePicker;
+    if (typeof picker !== 'function') {
+      return { kind: 'download' };
+    }
+    try {
+      const handle = await picker({
+        suggestedName,
+        types: [
+          {
+            description: 'Excel workbook',
+            accept: {
+              'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
+            },
+          },
+        ],
+      });
+      return { kind: 'handle', handle };
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        return { kind: 'cancelled' };
+      }
+      return { kind: 'download' };
+    }
+  }
+
+  async writePickedFile(handle: FileSystemFileHandle, data: ArrayBuffer, fileName: string): Promise<void> {
+    const writable = await handle.createWritable();
+    await writable.write(data);
+    await writable.close();
+    this.rememberWorkbook(fileName, data);
   }
 
   async fillTemplate(
@@ -400,6 +442,45 @@ export class ExcelExportService {
     return `SIM Sheet v0.6-${state} Sim ${sim}${suffix}.xlsx`;
   }
 
+  async gameHasSimSheet(gameDigits: string, simulationNumber: number): Promise<boolean> {
+    const index = await this.readCollectionIndex();
+    if (!index?.folders || !gameDigits) {
+      return false;
+    }
+    const prefix = `${gameDigits}_`;
+    for (const [folder, entry] of Object.entries(index.folders)) {
+      if (!folder.startsWith(prefix)) {
+        continue;
+      }
+      for (const fileName of entry.sheets ?? []) {
+        if (isOpponentSimFileName(fileName)) {
+          continue;
+        }
+        if (this.sheetMatchesGameSim(fileName, gameDigits, simulationNumber)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  async matchingOpponentFileNames(header: BattleHeader, folder: string | null = null): Promise<string[]> {
+    const index = await this.readCollectionIndex();
+    if (!index?.folders || header.simulationNumber === null) {
+      return [];
+    }
+    const names: string[] = [];
+    const folders = folder && index.folders[folder] ? [folder] : Object.keys(index.folders);
+    for (const key of folders) {
+      for (const fileName of index.folders[key]?.sheets ?? []) {
+        if (opponentSimNameMatches(fileName, header.simulationNumber)) {
+          names.push(fileName);
+        }
+      }
+    }
+    return [...new Set(names)].sort();
+  }
+
   async matchingFileNames(header: BattleHeader, folder: string | null = null): Promise<string[]> {
     const names = new Set<string>();
     const base = this.fileName(header);
@@ -460,6 +541,14 @@ export class ExcelExportService {
     }
   }
 
+  private sheetMatchesGameSim(fileName: string, gameDigits: string, simulationNumber: number): boolean {
+    const base = fileName.split(/[/\\]/).pop() ?? fileName;
+    if (new RegExp(`^${gameDigits}[A-Za-z]\\d{4}_Sim${simulationNumber}_(?:RS|R|S)(?:_[0-9]+)?\\.xlsx$`, 'i').test(base)) {
+      return true;
+    }
+    return new RegExp(`^SIM Sheet v0\\.6-.+ Sim ${simulationNumber}(?:_(?:RS|R|S))?(?:_[0-9]+)?\\.xlsx$`, 'i').test(base);
+  }
+
   private versionNumber(base: string, fileName: string): number {
     if (fileName === base) {
       return 0;
@@ -503,6 +592,9 @@ export class ExcelExportService {
     const folders = folder && index.folders[folder] ? [folder] : Object.keys(index.folders);
     for (const key of folders) {
       for (const fileName of index.folders[key]?.sheets ?? []) {
+        if (isOpponentSimFileName(fileName)) {
+          continue;
+        }
         if (header.state && header.simulationNumber !== null && simSheetNameMatches(fileName, header.state, header.simulationNumber)) {
           names.push(fileName);
           continue;

@@ -43,6 +43,10 @@ app-replay .turn-label {
   margin: 0 0 8px;
 }
 
+.replay-modes {
+  position: relative;
+}
+
 .replay-modes button,
 .replay-chip-modes button,
 .replay-transport button {
@@ -54,6 +58,15 @@ app-replay .turn-label {
   width: auto;
   margin-left: auto;
   gap: 2px;
+}
+
+.replay-hold {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-weight: 700;
+  pointer-events: none;
 }
 
 .replay-transport input[type='range'] {
@@ -95,9 +108,10 @@ app-replay .turn-label {
 
 .range-overlay {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  left: 0;
+  top: 0;
+  width: calc(var(--axis-w) + 45 * var(--cell-w));
+  height: calc(var(--axis-w) + 40 * var(--cell-h));
   pointer-events: none;
   z-index: 3;
 }

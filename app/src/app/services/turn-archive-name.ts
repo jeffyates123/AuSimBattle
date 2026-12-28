@@ -91,16 +91,22 @@ export function simSheetNameMatches(fileName: string, state: string, sim: number
   return new RegExp(`^SIM Sheet v0\\.6-${escaped} Sim ${sim}(?:_(?:RS|R|S))?(?:_[0-9]+)?\\.xlsx$`, 'i').test(base);
 }
 
+export function turnFileKinds(text: string): { setup: boolean; results: boolean } {
+  return {
+    setup: /The Battle field/i.test(text),
+    results: /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text),
+  };
+}
+
 export function turnKindSuffix(text: string): 'S' | 'R' | 'RS' | null {
-  const setup = /The Battle field/i.test(text);
-  const results = /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text);
-  if (setup && results) {
+  const kinds = turnFileKinds(text);
+  if (kinds.setup && kinds.results) {
     return 'RS';
   }
-  if (results) {
+  if (kinds.results) {
     return 'R';
   }
-  if (setup) {
+  if (kinds.setup) {
     return 'S';
   }
   return null;

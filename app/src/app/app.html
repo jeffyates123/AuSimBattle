@@ -46,6 +46,18 @@
       </div>
     </div>
   }
+  @if (turnKindChoice) {
+    <div class="warning-backdrop">
+      <div class="warning-dialog" role="alertdialog" aria-label="Choose turn kind">
+        <p>Do you want setup SIM for this turn or Replay SIM from last turn</p>
+        <div class="warning-actions">
+          <button type="button" (click)="chooseTurnKind('setup')">Setup SIM</button>
+          <button type="button" (click)="chooseTurnKind('replay')">Replay SIM</button>
+          <button type="button" (click)="cancelTurnKind()">Cancel</button>
+        </div>
+      </div>
+    </div>
+  }
   @if (turnLoadChoice) {
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="Load turn">
@@ -246,7 +258,6 @@
     </div>
   }
   <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
-  <input #replayFile id="replayFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onReplayFileSelected($event)" hidden />
   <input #simFile id="simFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="onSimFileSelected($event)" hidden />
 
   <div class="board-column">
@@ -257,8 +268,7 @@
         <span class="muted">Parsing...</span>
       }
       <div class="bar-actions">
-        <button type="button" class="session-action" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="queueSetupLoad(turnFile)">Load Setup</button>
-        <button type="button" class="session-action" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="queueReplayLoad(replayFile)">Load Replay</button>
+        <button type="button" class="session-action" title="Choose a setup or replay turn. A file with both asks which one to load." (click)="queueTurnLoad(turnFile)">Load Turn</button>
         @if (hasReplay()) {
           <button
             type="button"
@@ -319,13 +329,12 @@
               @if (settingsMenuOpen) {
                 <div class="settings-menu" role="menu" aria-label="Settings">
                   <p class="settings-hint">Esc - open this menu</p>
-                  <button type="button" class="session-action" role="menuitem" title="Choose the battlefield setup turn. The SIM sheet can be loaded after that." (click)="runSettingsAction('loadSetup')">Load Setup</button>
+                  <button type="button" class="session-action" role="menuitem" title="Choose a setup or replay turn. A file with both asks which one to load." (click)="runSettingsAction('loadTurn')">Load Turn</button>
                   @if (selectedArmy && parsedTurn?.armies.length) {
                     <button type="button" class="session-action" role="menuitem" [disabled]="loadingSim || !header" (click)="runSettingsAction('loadSim')">
                       {{ loadingSim ? 'Loading...' : 'Load SIM' }}
                     </button>
                   }
-                  <button type="button" class="session-action" role="menuitem" title="Choose the results turn. The previous month's setup is used for the replay map." (click)="runSettingsAction('loadReplay')">Load Replay</button>
                   @if (selectedArmy && parsedTurn?.armies.length) {
                     <button type="button" class="session-action" role="menuitem" [disabled]="!canExport() || exporting" (click)="runSettingsAction('save')">
                       {{ exporting ? 'Saving...' : 'Save SIM' }}

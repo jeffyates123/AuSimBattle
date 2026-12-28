@@ -1297,11 +1297,64 @@ describe('App', () => {
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
     const labels = Array.from(compiled.querySelectorAll('button')).map((button) => button.textContent?.trim() ?? '');
-    expect(labels).toContain('Load Setup');
-    expect(labels).toContain('Load Replay');
+    expect(labels).toContain('Load Turn');
+    expect(labels).not.toContain('Load Setup');
+    expect(labels).not.toContain('Load Replay');
     expect(labels).not.toContain('Replay');
     expect(labels).not.toContain('Help');
     expect(compiled.querySelector('.session-bar')).toBeNull();
+  });
+
+  it('loads a setup-only turn at once and asks when the file holds setup and replay', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      chooseTurnKind(kind: 'setup' | 'replay'): Promise<void>;
+      parsedTurn: unknown;
+      turnKindChoice: { fileName: string } | null;
+    };
+    const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    await app.onTurnFileSelected({
+      target: { files: [new File([setup], '124D0113.txt', { type: 'text/plain' })], value: '' },
+    } as unknown as Event);
+    fixture.detectChanges();
+    expect(app.turnKindChoice).toBeNull();
+    expect(app.parsedTurn).toBeTruthy();
+
+    const both = readFileSync(resolve(process.cwd(), '../Austerlitz-Sim-Battle-Turns/battle-turns/124D0213.txt'), 'utf8');
+    await app.onTurnFileSelected({
+      target: { files: [new File([both], '124D0213.txt', { type: 'text/plain' })], value: '' },
+    } as unknown as Event);
+    fixture.detectChanges();
+    expect(app.turnKindChoice?.fileName).toBe('124D0213.txt');
+    expect(fixture.nativeElement.textContent).toContain('Do you want setup SIM for this turn or Replay SIM from last turn');
+    await app.chooseTurnKind('setup');
+    fixture.detectChanges();
+    expect(app.turnKindChoice).toBeNull();
+    expect(app.parsedTurn).toBeTruthy();
+  });
+
+  it('loads a replay-only turn from Load Turn', async () => {
+    const fixture = TestBed.createComponent(ReplayComponent);
+    const replay = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      battle: { battleNo: number } | null;
+      turnKindChoice: unknown;
+    };
+    const setup = readFileSync(resolve(process.cwd(), '../Austerlitz-Sim-Battle-Turns/battle-turns/124D0213.txt'), 'utf8');
+    vi.spyOn(TestBed.inject(BetaDataService), 'findSetupFile').mockResolvedValue({ fileName: '124D0213.txt', turnText: setup });
+    const results = readFileSync(resolve(process.cwd(), '../Austerlitz-Sim-Battle-Turns/124_D/124D0313_R.txt'), 'utf8');
+    await replay.onTurnFileSelected({
+      target: { files: [new File([results], '124D0313_R.txt', { type: 'text/plain' })], value: '' },
+    } as unknown as Event);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(replay.turnKindChoice).toBeNull();
+    expect(replay.battle?.battleNo).toBe(201);
+    const labels = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
+    expect(labels).toContain('Load Turn');
+    expect(labels).not.toContain('Load Setup');
+    expect(labels).not.toContain('Load Replay');
   });
 
   it('keeps a second turn load from scanning every federation on every cell', async () => {
@@ -2549,6 +2602,9 @@ describe('App', () => {
     const file = new File([results], '124D0213.txt', { type: 'text/plain' });
     await replay.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
     fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Do you want setup SIM for this turn or Replay SIM from last turn');
+    await (replay as unknown as { chooseTurnKind(kind: 'setup' | 'replay'): Promise<void> }).chooseTurnKind('replay');
+    fixture.detectChanges();
     expect(findSetup).toHaveBeenCalledWith('124D0113', 196);
     expect(replay.hasSetup()).toBe(true);
     expect(replay.battle?.battleNo).toBe(196);
@@ -2811,9 +2867,9 @@ describe('App', () => {
     fixture.detectChanges();
     const menu = fixture.nativeElement.querySelector('.settings-menu') as HTMLElement;
     const menuLabels = [...menu.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
-    expect(menuLabels.slice(0, 5)).toEqual(['Load Setup', 'Load SIM', 'Load Replay', 'Save SIM', 'Save SIM as']);
+    expect(menuLabels.slice(0, 4)).toEqual(['Load Turn', 'Load SIM', 'Save SIM', 'Save SIM as']);
     expect(menu.querySelector('.settings-sep')).toBeTruthy();
-    expect(menuLabels.slice(5)).toEqual([
+    expect(menuLabels.slice(4)).toEqual([
       'Select Army A',
       'Select Army B',
       'Show Orders',

@@ -6,7 +6,7 @@ The replay is the screen that loads a results turn and steps through initial dep
 
 A results file supplies the rounds. The previous month’s setup supplies the battlefield. If that setup is missing, the replay still runs on a blank field of the same size.
 
-**Load Setup**, **Load Replay**, and **Setup** sit on the title row, above the chip buttons, with the same names and header styling as the planner. The old bottom bar is gone. Beside **Setup**, the screen shows a bold turn label such as `124 D Jan 1813`, not the file name. **Laptop** and **Wide** use the same stored layout as the planner. Laptop fits the 45 columns. Wide keeps 33-pixel cells and fills a wider window. Help keeps its side panel, and the board shrinks beside it.
+**Load Turn** and **Setup** sit on the title row, above the chip buttons. **Load Turn** reads a setup or replay file. A setup-only file opens the planner. A replay-only file stays on the replay. A file that holds both asks `Do you want setup SIM for this turn or Replay SIM from last turn`. The old **Load Setup** and **Load Replay** buttons are gone. Beside **Setup**, the screen shows a bold turn label such as `124 D Jan 1813`, not the file name. The board fits the browser window the same way as the planner. Laptop fits the 45 columns. Wide keeps 33-pixel cells and fills a wider window. Help keeps its side panel, and the board shrinks beside it.
 
 When a results file holds more than one battle, the screen asks which battle to show.
 

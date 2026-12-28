@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { collectionFileSuffix, collectionFolderFromTurnName, collectionFolderName, collectionSimFileName, collectionTurnFileName, expectedResultsCode, expectedSetupCode, isOpponentSimFileName, nextTurnShortCode, opponentSimFileName, opponentSimNameMatches, previousTurnShortCode, simSheetNameMatches, turnArchiveFolder, turnArchiveName, turnDisplayLabel, turnFileMatchesCode, turnKindSuffix, turnNationGame, turnShortCode, turnShortCodeFromName } from './turn-archive-name';
+import { collectionFileSuffix, collectionFolderFromTurnName, collectionFolderName, collectionSimFileName, collectionTurnFileName, expectedResultsCode, expectedSetupCode, isOpponentSimFileName, nextTurnShortCode, opponentSimFileName, opponentSimNameMatches, previousTurnShortCode, simSheetNameMatches, turnArchiveFolder, turnArchiveName, turnDisplayLabel, turnFileKinds, turnFileMatchesCode, turnKindSuffix, turnNationGame, turnShortCode, turnShortCodeFromName } from './turn-archive-name';
 
 describe('turnArchiveName', () => {
   it('names a setup from the game, state letter, month, and sim', () => {
@@ -45,6 +45,7 @@ describe('turnArchiveName', () => {
   it('names collection folders and files from the turn text', () => {
     const text = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     expect(turnKindSuffix(text)).toBe('S');
+    expect(turnFileKinds(text)).toEqual({ setup: true, results: false });
     expect(collectionFolderName(text)).toBe('124_D');
     expect(collectionTurnFileName('124D0113.txt', text)).toBe('124D0113_S.txt');
     expect(collectionTurnFileName('Practice sim set up.txt', text)).toBe('124D0113_Practice sim set up_S.txt');

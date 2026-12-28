@@ -8,7 +8,7 @@ import { RulesService } from './services/rules.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { BetaDataService } from './services/beta-data.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
-import { expectedResultsCode, expectedSetupCode, turnArchiveName, turnDisplayLabel, turnNationGame } from './services/turn-archive-name';
+import { expectedResultsCode, expectedSetupCode, turnArchiveName, turnDisplayLabel, turnFileKinds, turnNationGame } from './services/turn-archive-name';
 import { blockedSquares } from './services/firing-sight';
 import { facingRangeBounds, facingRangeSquares, inFacingRange } from './services/facing-range';
 import { meleeBlockReason, orthogonalAdjacent } from './services/hand-to-hand';
@@ -47,6 +47,7 @@ export class ReplayComponent implements OnDestroy {
   protected message = '';
   protected battle: ReplayBattle | null = null;
   protected battleChoices: ReplayBattle[] = [];
+  protected turnKindChoice: { text: string; fileName: string } | null = null;
   protected frames: ReplayFrame[] = [];
   protected frameIndex = 0;
   protected playing = false;
@@ -127,7 +128,7 @@ export class ReplayComponent implements OnDestroy {
       if (isPdfTurn(file)) {
         saveTurnTextFile(uploaded.fileName, uploaded.text);
       }
-      await this.loadBattlefieldReplay(uploaded.text, uploaded.fileName);
+      await this.routeTurnFile(uploaded.text, uploaded.fileName);
     } catch (error) {
       this.message = error instanceof Error ? error.message : 'Unable to read that file.';
     } finally {
@@ -136,22 +137,25 @@ export class ReplayComponent implements OnDestroy {
     }
   }
 
-  protected async onSetupFileSelected(event: Event): Promise<void> {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) {
+  protected queueTurnLoad(input: HTMLInputElement): void {
+    input.click();
+  }
+
+  protected async chooseTurnKind(kind: 'setup' | 'replay'): Promise<void> {
+    const pending = this.turnKindChoice;
+    this.turnKindChoice = null;
+    if (!pending) {
       return;
     }
     this.loading = true;
     this.message = '';
     this.changeDetector.markForCheck();
     try {
-      const uploaded = await readTurnFile(file);
-      if (isPdfTurn(file)) {
-        saveTurnTextFile(uploaded.fileName, uploaded.text);
+      if (kind === 'setup') {
+        await this.loadBattlefieldSetup(pending.text, pending.fileName);
+      } else {
+        await this.loadBattlefieldReplay(pending.text, pending.fileName);
       }
-      await this.loadBattlefieldSetup(uploaded.text, uploaded.fileName);
     } catch (error) {
       this.message = error instanceof Error ? error.message : 'Unable to read that file.';
     } finally {
@@ -160,12 +164,27 @@ export class ReplayComponent implements OnDestroy {
     }
   }
 
-  protected queueSetupLoad(input: HTMLInputElement): void {
-    input.click();
+  protected cancelTurnKind(): void {
+    this.turnKindChoice = null;
+    this.changeDetector.markForCheck();
   }
 
-  protected queueReplayLoad(input: HTMLInputElement): void {
-    input.click();
+  private async routeTurnFile(text: string, fileName: string): Promise<void> {
+    const kinds = turnFileKinds(text);
+    if (kinds.setup && kinds.results) {
+      this.turnKindChoice = { text, fileName };
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (kinds.setup) {
+      await this.loadBattlefieldSetup(text, fileName);
+      return;
+    }
+    if (kinds.results) {
+      await this.loadBattlefieldReplay(text, fileName);
+      return;
+    }
+    this.message = 'That file has no battlefield setup or replay.';
   }
 
   protected hasSetup(): boolean {

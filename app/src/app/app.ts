@@ -21,7 +21,7 @@ import { ReplayHandoffService } from './services/replay-handoff.service';
 import { ReplayParserService } from './services/replay-parser.service';
 import { TurnParserService } from './services/turn-parser.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
-import { collectionFolderName, collectionSimFileName, expectedResultsCode, expectedSetupCode, opponentSimFileName, turnArchiveName, turnDisplayLabel, turnShortCode, turnShortCodeFromName } from './services/turn-archive-name';
+import { collectionFolderName, collectionSimFileName, expectedResultsCode, expectedSetupCode, opponentSimFileName, turnArchiveName, turnDisplayLabel, turnFileKinds, turnShortCode, turnShortCodeFromName } from './services/turn-archive-name';
 import { simSheetSaveProblemItems, simSheetSaveProblems, type SimSheetValidationRow } from './services/sim-sheet-validation';
 import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
@@ -156,6 +156,7 @@ export class App {
   protected orderWarning: string[] | null = null;
   protected simFileChoices: string[] | null = null;
   protected turnLoadChoice: { simFiles: string[]; hasDraft: boolean } | null = null;
+  protected turnKindChoice: { text: string; fileName: string } | null = null;
   protected clearAllPrompt = false;
   protected get fullWidth(): boolean {
     return true;
@@ -428,7 +429,7 @@ export class App {
       if (isPdfTurn(file)) {
         saveTurnTextFile(uploaded.fileName, uploaded.text);
       }
-      await this.loadBattlefieldSetup(uploaded.text, uploaded.fileName);
+      await this.routeTurnFile(uploaded.text, uploaded.fileName);
     } catch (error) {
       this.parseError = error instanceof Error ? error.message : 'Unable to parse this turn file.';
       this.parsedTurn = null;
@@ -439,28 +440,25 @@ export class App {
     }
   }
 
-  protected async onReplayFileSelected(event: Event): Promise<void> {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) {
+  protected queueTurnLoad(input: HTMLInputElement): void {
+    input.click();
+  }
+
+  protected async chooseTurnKind(kind: 'setup' | 'replay'): Promise<void> {
+    const pending = this.turnKindChoice;
+    this.turnKindChoice = null;
+    if (!pending) {
       return;
     }
-
     this.loading = true;
     this.parseError = '';
-    this.exportError = '';
-    this.statusMessage = '';
-    this.clearSaveNotice();
-    this.betaStoreWarning = '';
     this.changeDetector.markForCheck();
-
     try {
-      const uploaded = await readTurnFile(file);
-      if (isPdfTurn(file)) {
-        saveTurnTextFile(uploaded.fileName, uploaded.text);
+      if (kind === 'setup') {
+        await this.loadBattlefieldSetup(pending.text, pending.fileName);
+      } else {
+        await this.loadBattlefieldReplay(pending.text, pending.fileName);
       }
-      await this.loadBattlefieldReplay(uploaded.text, uploaded.fileName);
     } catch (error) {
       this.parseError = error instanceof Error ? error.message : 'Unable to read that file.';
     } finally {
@@ -469,12 +467,9 @@ export class App {
     }
   }
 
-  protected queueSetupLoad(input: HTMLInputElement): void {
-    input.click();
-  }
-
-  protected queueReplayLoad(input: HTMLInputElement): void {
-    input.click();
+  protected cancelTurnKind(): void {
+    this.turnKindChoice = null;
+    this.changeDetector.markForCheck();
   }
 
   protected hasReplay(): boolean {
@@ -1874,10 +1869,25 @@ export class App {
   }
 
   private turnFileKinds(text: string): { setup: boolean; results: boolean } {
-    return {
-      setup: /The Battle field/i.test(text),
-      results: /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text),
-    };
+    return turnFileKinds(text);
+  }
+
+  private async routeTurnFile(text: string, fileName: string): Promise<void> {
+    const kinds = this.turnFileKinds(text);
+    if (kinds.setup && kinds.results) {
+      this.turnKindChoice = { text, fileName };
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (kinds.setup) {
+      await this.loadBattlefieldSetup(text, fileName);
+      return;
+    }
+    if (kinds.results) {
+      await this.loadBattlefieldReplay(text, fileName);
+      return;
+    }
+    this.parseError = 'That file has no battlefield setup or replay.';
   }
 
   private async loadBattlefieldSetup(text: string, fileName: string): Promise<void> {
@@ -2834,7 +2844,7 @@ export class App {
     return this.sheetView === 'deploy' ? 'Deploy' : 'Header';
   }
 
-  protected runSettingsAction(action: 'save' | 'saveAs' | 'loadSim' | 'loadSetup' | 'sheet' | 'loadReplay' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'keyboard'): void {
+  protected runSettingsAction(action: 'save' | 'saveAs' | 'loadSim' | 'loadTurn' | 'sheet' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'keyboard'): void {
     this.settingsMenuOpen = false;
     if (action === 'save') {
       void this.downloadSimSheet();
@@ -2846,18 +2856,13 @@ export class App {
       this.onArmySelected('Army A');
     } else if (action === 'armyB') {
       this.onArmySelected('Army B');
-    } else if (action === 'loadSetup') {
+    } else if (action === 'loadTurn') {
       const input = document.getElementById('turnFile') as HTMLInputElement | null;
       if (input) {
-        this.queueSetupLoad(input);
+        this.queueTurnLoad(input);
       }
     } else if (action === 'sheet') {
       this.toggleSheetPanel();
-    } else if (action === 'loadReplay') {
-      const input = document.getElementById('replayFile') as HTMLInputElement | null;
-      if (input) {
-        this.queueReplayLoad(input);
-      }
     } else if (action === 'replay') {
       this.openReplay();
     } else if (action === 'keyboard') {
@@ -2925,6 +2930,7 @@ export class App {
       this.savePrompt ||
       this.saveNotice ||
       this.turnLoadChoice ||
+      this.turnKindChoice ||
       this.followPick ||
       this.mapPaint ||
       this.valueEntry ||
@@ -7647,6 +7653,10 @@ export class App {
     }
     if (event.key === 'Escape' && event.type === 'keydown' && this.saveNotice) {
       this.closeSaveNotice();
+      return;
+    }
+    if (event.key === 'Escape' && event.type === 'keydown' && this.turnKindChoice) {
+      this.cancelTurnKind();
       return;
     }
     if (event.key === 'Escape' && event.type === 'keydown' && this.parsedTurn && this.header) {

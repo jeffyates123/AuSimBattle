@@ -2,6 +2,7 @@ export interface OutlineMetrics {
   cellW: number;
   cellH: number;
   axis: number;
+  axisY: number;
   minX: number;
   maxX: number;
   minY: number;
@@ -44,7 +45,7 @@ export function outlineSquares(covered: Set<string>, metrics: OutlineMetrics): s
   const isOuter = (x: number, y: number): boolean =>
     x < metrics.minX || y < metrics.minY || x > metrics.maxX || y > metrics.maxY || outside.has(`${x},${y}`);
   const px = (x: number): number => metrics.axis + (x - metrics.minX) * metrics.cellW;
-  const py = (y: number): number => metrics.axis + (y - metrics.minY) * metrics.cellH;
+  const py = (y: number): number => metrics.axisY + (y - metrics.minY) * metrics.cellH;
   const horizontal = new Map<number, Array<[number, number]>>();
   const vertical = new Map<number, Array<[number, number]>>();
   const addSpan = (bucket: Map<number, Array<[number, number]>>, fixed: number, start: number, end: number): void => {

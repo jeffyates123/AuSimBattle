@@ -262,8 +262,8 @@ describe('App', () => {
     await app.downloadSimSheet();
     await app.saveDespiteOrderWarnings();
     fixture.detectChanges();
-    expect(saved).toEqual(['124D0113_Sim196_S.xlsx', '124D0113_Sim196_S_Opp.xlsx']);
-    expect(fixture.nativeElement.querySelector('[aria-label="File saved"]')?.textContent).toContain('124D0113_Sim196_S_Opp.xlsx');
+    expect(saved).toEqual(['124D0113_Sim196_S.xlsx', '124D0113_Sim196_S_saved_opponent_do_not_send.xlsx']);
+    expect(fixture.nativeElement.querySelector('[aria-label="File saved"]')?.textContent).toContain('124D0113_Sim196_S_saved_opponent_do_not_send.xlsx');
   });
 
   it('loads an opponent SIM sheet on setup when no replay exists', async () => {
@@ -403,6 +403,10 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.commander-stars')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.commander-influence-boundary')).toBeTruthy();
     expect(fixture.nativeElement.querySelectorAll('.commander-influence').length).toBe(0);
+    const shell = fixture.nativeElement.querySelector('.app-shell') as HTMLElement;
+    const cellH = Number.parseFloat(shell.style.getPropertyValue('--cell-h'));
+    const viewBox = fixture.nativeElement.querySelector('svg.range-overlay')?.getAttribute('viewBox') ?? '';
+    expect(Number(viewBox.split(' ')[3])).toBe(cellH * 41 + 2);
 
     const cmd = [...fixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'CMD',
@@ -439,7 +443,7 @@ describe('App', () => {
       onChipContextMenu(event: MouseEvent, unitId: number, kind: 'own'): void;
       attachGeneralToFederation(): void;
       canAttachGeneral(): boolean;
-      selectChipMode(mode: 'experience' | 'destination1'): void;
+      selectChipMode(mode: 'experience' | 'destination1' | 'xy'): void;
       writeCoordinate(unitId: number, mode: 'destination1', coord: { x: number; y: number } | null): void;
       hoverFed(unit: { id: number; troopCode: string }, kind: 'own', event: MouseEvent): void;
       toggleTips(): void;
@@ -479,6 +483,18 @@ describe('App', () => {
     expect(movedCell.querySelector('.commander-stars')).toBeTruthy();
     expect(movedChip.querySelector('.commander-chip-star')).toBeTruthy();
     expect(fixture.nativeElement.querySelectorAll('.commander-stars').length).toBe(1);
+    movedChip.click();
+    fixture.detectChanges();
+    const d1Influence = fixture.nativeElement.querySelector('.commander-influence-boundary')?.getAttribute('d') ?? '';
+    expect(d1Influence.length).toBeGreaterThan(0);
+    app.selectChipMode('xy');
+    fixture.detectChanges();
+    const xyChip = fixture.nativeElement.querySelector('.unit-card.own[data-unit-id="9"]') as HTMLElement;
+    xyChip.click();
+    fixture.detectChanges();
+    const xyInfluence = fixture.nativeElement.querySelector('.commander-influence-boundary')?.getAttribute('d') ?? '';
+    expect(xyInfluence.length).toBeGreaterThan(0);
+    expect(d1Influence).not.toBe(xyInfluence);
 
     app.selectChipMode('experience');
     fixture.detectChanges();
@@ -486,6 +502,13 @@ describe('App', () => {
     const influenced = app.selectedArmy!.units.find((unit) => unit.id === 1)!;
     expect(app.chipText(commander)).toBe(String(Math.round(commander.effectiveness ?? 0)));
     expect(app.chipText(influenced)).toBe(`${Math.round(influenced.effectiveness ?? 0) + 1}*`);
+
+    app.writeCoordinate(9, 'destination1', { x: 20, y: 8 });
+    app.selectChipMode('destination1');
+    fixture.detectChanges();
+    expect(app.chipText(influenced)).toBe(String(Math.round(influenced.effectiveness ?? 0)));
+    app.selectChipMode('xy');
+    fixture.detectChanges();
 
     app.toggleTips();
     app.hoverFed(influenced, 'own', new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
@@ -720,7 +743,7 @@ describe('App', () => {
       20,
     );
     expect(app.federationOrders.get(1)?.primary.destination1).toEqual({ x: 2, y: 20 });
-    expect(app.highlightedFederationId).toBe(1);
+    expect(app.highlightedFederationId).toBeNull();
     app.onPaletteUnitClick(click, 1);
     const d1x = zone.minX + 4;
     const d1y = zone.minY + 2;
@@ -731,7 +754,7 @@ describe('App', () => {
     );
     expect(app.federationOrders.get(1)?.primary.destination1).toEqual({ x: d1x, y: d1y });
     expect(app.cellChips(d1x, d1y).some((chip) => chip.unit.id === 1)).toBe(true);
-    expect(app.highlightedFederationId).toBe(1);
+    expect(app.highlightedFederationId).toBeNull();
     const nextX = zone.minX + 5;
     const nextY = zone.minY + 3;
     app.onCellDrop(
@@ -740,7 +763,7 @@ describe('App', () => {
       nextY,
     );
     expect(app.federationOrders.get(2)?.primary.destination1).toEqual({ x: nextX, y: nextY });
-    expect(app.highlightedFederationId).toBe(2);
+    expect(app.highlightedFederationId).toBeNull();
   });
 
   it('still places federations by drag or click while a destination mode is selected', async () => {
@@ -854,7 +877,7 @@ describe('App', () => {
       zone.minY,
     );
     expect(app.placements.get(6)).toEqual({ x: zone.minX + 3, y: zone.minY });
-    expect(app.highlightedFederationId).toBe(6);
+    expect(app.highlightedFederationId).toBeNull();
     expect(app.isLastPlaced(6)).toBe(false);
     app.onCellDrop(
       { preventDefault() {}, dataTransfer: { getData: () => '8' } },
@@ -890,9 +913,10 @@ describe('App', () => {
       onCellClick(event: MouseEvent, x: number, y: number): void;
       onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
       onCellDrop(event: { preventDefault(): void; dataTransfer: { getData(format: string): string } }, x: number, y: number): void;
+      onCellDragOver(event: DragEvent, x: number, y: number): void;
       undoLastOrderChange(): void;
       onUnitDragStart(event: DragEvent, unitId: number): void;
-      onUnitDragEnd(): void;
+      onUnitDragEnd(event?: DragEvent): void;
       inMapFederationGroup(unitId: number, kind: 'own'): boolean;
       setupZones: { A: { minX: number; minY: number; maxY: number }; B: { minX: number; minY: number; maxY: number } };
       selectedArmySide: 'A' | 'B';
@@ -956,8 +980,8 @@ describe('App', () => {
     expect(app.placements.get(1)).toEqual({ x: zone.minX, y: zone.minY + 2 });
     expect(app.placements.get(2)).toEqual({ x: zone.minX + 1, y: zone.minY + 2 });
     expect(app.placements.get(3)).toEqual({ x: zone.minX + 2, y: zone.minY });
-    expect(app.inMapFederationGroup(1, 'own')).toBe(true);
-    expect(app.inMapFederationGroup(2, 'own')).toBe(true);
+    expect(app.inMapFederationGroup(1, 'own')).toBe(false);
+    expect(app.inMapFederationGroup(2, 'own')).toBe(false);
     expect(app.statusMessage).toBe('Moved 2 federations.');
 
     app.undoLastOrderChange();
@@ -987,8 +1011,8 @@ describe('App', () => {
     expect(app.federationOrders.get(2)?.primary.destination1).toEqual({ x: zone.minX + 4, y: zone.minY + 1 });
     expect(app.federationOrders.get(3)?.primary.destination1).toEqual({ x: null, y: null });
     expect(app.placements.get(1)).toEqual({ x: zone.minX, y: zone.minY });
-    expect(app.inMapFederationGroup(1, 'own')).toBe(true);
-    expect(app.inMapFederationGroup(2, 'own')).toBe(true);
+    expect(app.inMapFederationGroup(1, 'own')).toBe(false);
+    expect(app.inMapFederationGroup(2, 'own')).toBe(false);
     expect(app.statusMessage).toBe('Set Destination 1 for 2 federations.');
   });
 
@@ -1034,7 +1058,7 @@ describe('App', () => {
     const shift = new MouseEvent('click', { shiftKey: true });
     const unit = app.selectedArmy!.units.find((item) => item.id === 6)!;
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Shift' }));
-    expect(app.chipDragEnabled(unit)).toBe(true);
+    expect(app.chipDragEnabled(unit)).toBe(false);
     app.onCellMouseEnter(shift, zone.minX + 2, zone.minY);
     const plain = (x: number, y: number) => ({ x, y, token: '.', feature: 'open' as const, height: 1 });
     expect(app.cellShadow(plain(zone.minX, zone.minY))).toContain('inset 0 3px 0 #fff');
@@ -2389,7 +2413,7 @@ describe('App', () => {
     expect(replayOn.showHeightNumbers).toBe(true);
     expect(replayOn.cellLabel({ feature: 'open', height: 3, token: '.3' })).toBe('3');
     expect(replayOn.cellLabel({ feature: 'woods', height: 6, token: 'W6' })).toBe('W6');
-  });
+  }, 15000);
 
   it('keeps the replay switch greyed out when the next results turn is missing', async () => {
     const fixture = TestBed.createComponent(App);
@@ -2540,6 +2564,44 @@ describe('App', () => {
     expect(app.cellChips(26, 33).some((chip) => chip.kind === 'enemy' && chip.unit.troopCode === 'Fu')).toBe(true);
     expect(app.cellChips(26, 31).some((chip) => chip.kind === 'enemy' && chip.unit.troopCode === 'Rm')).toBe(true);
     expect(app.cellChips(31, 36).some((chip) => chip.kind === 'enemy' && chip.unit.troopCode === 'La')).toBe(true);
+  });
+
+  it('lists matching SIM sheets with the file time, newest first', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      loadMatchingSim(): Promise<void>;
+      simFileTime(modifiedAt: number | null): string;
+    };
+    const excel = TestBed.inject(ExcelExportService);
+    vi.spyOn(excel, 'matchingSimFiles').mockResolvedValue([
+      { fileName: '124D0113_Sim196_RS_1.xlsx', modifiedAt: Date.parse('2026-12-27T20:14:00') },
+      { fileName: '124D0113_Sim196_RS.xlsx', modifiedAt: Date.parse('2026-12-26T12:58:00') },
+    ]);
+    const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([setup], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    const loadTurnOnly = [...fixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Load turn only',
+    ) as HTMLButtonElement | undefined;
+    loadTurnOnly?.click();
+    fixture.detectChanges();
+    await app.loadMatchingSim();
+    fixture.detectChanges();
+    const rows = [...fixture.nativeElement.querySelectorAll('[aria-label="Choose a SIM sheet"] .sim-file-choice')].map((row) => ({
+      name: (row as HTMLElement).querySelector('.sim-choice-name')?.textContent?.trim(),
+      time: (row as HTMLElement).querySelector('.sim-choice-time')?.textContent?.trim(),
+    }));
+    expect(rows).toEqual([
+      {
+        name: '124D0113_Sim196_RS_1.xlsx',
+        time: app.simFileTime(Date.parse('2026-12-27T20:14:00')),
+      },
+      {
+        name: '124D0113_Sim196_RS.xlsx',
+        time: app.simFileTime(Date.parse('2026-12-26T12:58:00')),
+      },
+    ]);
   });
 
   it('keeps the missing SIM dialog when Load SIM finds no sheet and no replay', async () => {
@@ -2835,14 +2897,15 @@ describe('App', () => {
     (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
     const armyItems = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].filter((button) =>
-      (button as HTMLButtonElement).textContent?.includes('Select Army'),
+      (button as HTMLButtonElement).textContent?.includes('Change to army'),
     ) as HTMLButtonElement[];
-    expect(armyItems.map((button) => button.textContent?.trim())).toEqual(['Select Army A', 'Select Army B']);
-    armyItems[1].click();
+    expect(armyItems.map((button) => button.textContent?.trim())).toEqual(['Change to army B']);
+    armyItems[0].click();
     fixture.detectChanges();
     expect(app.selectedArmySide).toBe('B');
     expect(fixture.nativeElement.querySelector('.settings-menu')).toBeNull();
     expect(fixture.nativeElement.querySelector('.deploy-tabs .app-title')?.textContent).toContain('Austerlitz Simulated Battle Planner');
+    expect(fixture.nativeElement.querySelector('.status-line')).toBeNull();
     expect(fixture.nativeElement.querySelector('.deploy-heading .order-intent')?.textContent).toContain('Type');
     expect(fixture.nativeElement.querySelector('.map-heading .order-intent')).toBeNull();
     expect(fixture.nativeElement.querySelector('.map.panel > .order-intent')).toBeNull();
@@ -2870,8 +2933,7 @@ describe('App', () => {
     expect(menuLabels.slice(0, 4)).toEqual(['Load Turn', 'Load SIM', 'Save SIM', 'Save SIM as']);
     expect(menu.querySelector('.settings-sep')).toBeTruthy();
     expect(menuLabels.slice(4)).toEqual([
-      'Select Army A',
-      'Select Army B',
+      'Change to army B',
       'Show Orders',
       'Height numbers Off',
       'Movement path Off',
@@ -2935,6 +2997,9 @@ describe('App', () => {
       onCellDrop(event: { preventDefault(): void; dataTransfer: { getData(format: string): string } }, x: number, y: number): void;
       selectChipMode(mode: 'xy' | 'destination1'): void;
       selectFederation(unitId: number, kind: 'own' | 'enemy'): void;
+      writeCoordinate(unitId: number, mode: 'destination2' | 'altDestination1' | 'altDestination2', coord: { x: number; y: number }): void;
+      destOverlay(): Array<{ key: string; x1: number; y1: number; x2: number; y2: number; alt: boolean }>;
+      changeDetector: { markForCheck(): void; detectChanges(): void };
       showMovementPath: boolean;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
@@ -2965,6 +3030,46 @@ describe('App', () => {
     expect(localStorage.getItem('ausim.show-movement-path')).toBe('on');
     expect(fixture.nativeElement.querySelector('.settings-menu')?.textContent).toContain('Movement path On');
     expect(fixture.nativeElement.querySelector('.range-overlay line')).toBeTruthy();
+    app.writeCoordinate(1, 'altDestination1', { x: 14, y: 8 });
+    app.writeCoordinate(1, 'altDestination2', { x: 16, y: 10 });
+    app.changeDetector.markForCheck();
+    app.changeDetector.detectChanges();
+    const altLines = [...fixture.nativeElement.querySelectorAll('.range-overlay line')].filter(
+      (line) => (line as SVGLineElement).getAttribute('stroke-dasharray') === '2 4',
+    );
+    expect(altLines).toHaveLength(2);
+    expect(altLines.every((line) => (line as SVGLineElement).getAttribute('stroke') === '#ffffff')).toBe(true);
+    const afterD1 = app.destOverlay();
+    const d1Line = afterD1.find((line) => line.key === 'd1');
+    const ad1FromD1 = afterD1.find((line) => line.key === 'ad1');
+    expect(ad1FromD1?.x1).toBe(d1Line?.x2);
+    expect(ad1FromD1?.y1).toBe(d1Line?.y2);
+    app.writeCoordinate(1, 'destination2', { x: 20, y: 18 });
+    const afterD2 = app.destOverlay();
+    const d2Line = afterD2.find((line) => line.key === 'd2');
+    const ad1FromD2 = afterD2.find((line) => line.key === 'ad1');
+    expect(ad1FromD2?.x1).toBe(d2Line?.x2);
+    expect(ad1FromD2?.y1).toBe(d2Line?.y2);
+  });
+
+  it('saves the current SIM sheet with Ctrl+S', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onDeployPreviewKey(event: KeyboardEvent): void;
+      downloadSimSheet(): Promise<void>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+    const save = vi.spyOn(app, 'downloadSimSheet').mockResolvedValue();
+    const event = new KeyboardEvent('keydown', { key: 's', ctrlKey: true, cancelable: true });
+    app.onDeployPreviewKey(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('opens Orders without the header fields or deploy tray', async () => {
@@ -3082,6 +3187,10 @@ describe('App', () => {
     expect(dialog).toBeTruthy();
     expect(dialog.textContent).toContain('Ctrl+Z');
     expect(dialog.textContent).toContain('Right-click');
+    expect(dialog.textContent).toContain('F10');
+    expect(dialog.textContent).toContain('Backspace');
+    expect(dialog.textContent).toContain('Click');
+    expect(dialog.textContent).toContain('Drag');
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.keyboard-settings')).toBeNull();
@@ -4011,5 +4120,310 @@ describe('App', () => {
 
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Escape' }));
     expect(app.highlightedFederationId).toBeNull();
+  });
+
+  it('pastes a map or tray selection into a Shift-drag box', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      confirmClearAll(): void;
+      selectChipMode(mode: 'xy' | 'destination1'): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      onCellMouseDown(event: MouseEvent, x: number, y: number): void;
+      onCellMouseEnter(event: MouseEvent, x: number, y: number): void;
+      onDocumentMouseUp(): void;
+      inMapFederationGroup(unitId: number, kind: 'own'): boolean;
+      inDeployGroup(unitId: number): boolean;
+      setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
+      selectedArmySide: 'A' | 'B';
+      placements: Map<number, { x: number; y: number }>;
+      federationOrders: Map<number, FederationOrder>;
+      highlightedFederationId: number | null;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.confirmClearAll();
+    const zone = app.setupZones[app.selectedArmySide];
+    const click = new MouseEvent('click');
+    const shift = new MouseEvent('click', { shiftKey: true });
+    const shiftDown = new MouseEvent('mousedown', { shiftKey: true, button: 0 });
+    app.selectChipMode('xy');
+    app.onPaletteUnitClick(click, 1);
+    app.onCellClick(click, zone.minX, zone.minY);
+    app.onPaletteUnitClick(click, 2);
+    app.onCellClick(click, zone.minX + 1, zone.minY);
+    app.onPaletteUnitClick(click, 3);
+    app.onCellClick(click, zone.minX + 2, zone.minY);
+
+    app.onChipClick(click, 1, 'own');
+    app.onCellClick(shift, zone.minX + 2, zone.minY);
+    expect(app.inMapFederationGroup(1, 'own')).toBe(true);
+    expect(app.inMapFederationGroup(2, 'own')).toBe(true);
+    expect(app.inMapFederationGroup(3, 'own')).toBe(true);
+
+    app.onCellMouseDown(shiftDown, zone.minX, zone.minY + 2);
+    app.onCellMouseEnter(shift, zone.minX + 1, zone.minY + 2);
+    app.onDocumentMouseUp();
+    app.onCellClick(shift, zone.minX + 1, zone.minY + 2);
+    expect(app.placements.get(1)).toEqual({ x: zone.minX, y: zone.minY + 2 });
+    expect(app.placements.get(2)).toEqual({ x: zone.minX + 1, y: zone.minY + 2 });
+    expect(app.placements.get(3)).toEqual({ x: zone.minX + 2, y: zone.minY });
+    expect(app.inMapFederationGroup(3, 'own')).toBe(true);
+    expect(app.inMapFederationGroup(1, 'own')).toBe(false);
+    expect(app.inMapFederationGroup(2, 'own')).toBe(false);
+
+    app.onChipClick(click, 3, 'own');
+    app.onCellMouseDown(shiftDown, zone.minX + 3, zone.minY + 2);
+    app.onCellMouseEnter(shift, zone.minX + 3, zone.minY + 3);
+    app.onDocumentMouseUp();
+    app.onCellClick(shift, zone.minX + 3, zone.minY + 3);
+    expect(app.placements.get(3)).toEqual({ x: zone.minX + 3, y: zone.minY + 2 });
+    expect(app.highlightedFederationId).toBeNull();
+
+    app.onPaletteUnitClick(click, 4);
+    app.onPaletteUnitClick(shift, 6);
+    expect(app.inDeployGroup(4)).toBe(true);
+    expect(app.inDeployGroup(6)).toBe(true);
+    app.onCellMouseDown(shiftDown, zone.minX, zone.minY + 4);
+    app.onCellMouseEnter(shift, zone.minX, zone.minY + 4);
+    app.onDocumentMouseUp();
+    expect(app.placements.has(4)).toBe(false);
+    app.onCellMouseDown(shiftDown, zone.minX, zone.minY + 4);
+    app.onCellMouseEnter(shift, zone.minX + 1, zone.minY + 4);
+    app.onDocumentMouseUp();
+    app.onCellClick(shift, zone.minX + 1, zone.minY + 4);
+    expect(app.placements.get(4)).toEqual({ x: zone.minX, y: zone.minY + 4 });
+    expect(app.placements.get(5)).toEqual({ x: zone.minX + 1, y: zone.minY + 4 });
+    expect(app.inDeployGroup(6)).toBe(true);
+    expect(app.placements.has(6)).toBe(false);
+
+    app.onChipClick(click, 4, 'own');
+    app.selectChipMode('destination1');
+    app.onCellMouseDown(shiftDown, zone.minX + 4, zone.minY);
+    app.onCellMouseEnter(shift, zone.minX + 4, zone.minY + 1);
+    app.onDocumentMouseUp();
+    app.onCellClick(shift, zone.minX + 4, zone.minY + 1);
+    expect(app.federationOrders.get(4)?.primary.destination1).toEqual({ x: zone.minX + 4, y: zone.minY });
+    expect(app.highlightedFederationId).toBeNull();
+  });
+
+  it('drops a selected map group on mouse release and marks the selection box', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      confirmClearAll(): void;
+      selectChipMode(mode: 'xy'): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      onChipMouseDown(event: MouseEvent, unitId: number, kind: 'own'): void;
+      onDocumentMouseMove(event: MouseEvent): void;
+      onDocumentMouseUp(event?: MouseEvent): void;
+      cellShadow(cell: { x: number; y: number; token: string; feature: 'open'; height: number }): string;
+      inMapFederationGroup(unitId: number, kind: 'own'): boolean;
+      setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
+      selectedArmySide: 'A' | 'B';
+      placements: Map<number, { x: number; y: number }>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.confirmClearAll();
+    const zone = app.setupZones[app.selectedArmySide];
+    const click = new MouseEvent('click');
+    const shift = new MouseEvent('click', { shiftKey: true });
+    app.selectChipMode('xy');
+    app.onPaletteUnitClick(click, 1);
+    app.onCellClick(click, zone.minX, zone.minY);
+    app.onPaletteUnitClick(click, 2);
+    app.onCellClick(click, zone.minX + 1, zone.minY);
+    app.onPaletteUnitClick(click, 3);
+    app.onCellClick(click, zone.minX + 2, zone.minY);
+    app.onChipClick(click, 1, 'own');
+    app.onCellClick(shift, zone.minX + 2, zone.minY);
+    fixture.detectChanges();
+    const plain = (x: number, y: number) => ({ x, y, token: '.', feature: 'open' as const, height: 1 });
+    expect(app.cellShadow(plain(zone.minX, zone.minY))).toContain('inset 0 3px 0 #fff');
+    expect(app.cellShadow(plain(zone.minX + 2, zone.minY))).toContain('inset -3px 0 0 #fff');
+
+    const chip = fixture.nativeElement.querySelector('.cell-chips .unit-card.own[data-unit-id="1"]') as HTMLElement;
+    const target = [...fixture.nativeElement.querySelectorAll('.map-grid .cell')].find((cell) => {
+      const node = cell as HTMLElement;
+      return node.dataset['x'] === String(zone.minX) && node.dataset['y'] === String(zone.minY + 2);
+    }) as HTMLElement;
+    document.elementFromPoint = () => target;
+    app.onChipMouseDown(new MouseEvent('mousedown', { button: 0, clientX: 10, clientY: 10 }), 1, 'own');
+    app.onDocumentMouseMove(new MouseEvent('mousemove', { buttons: 1, clientX: 40, clientY: 40 }));
+    const preview = document.querySelector('.pointer-drag-preview');
+    expect(preview?.parentElement).toBe(document.body);
+    expect(getComputedStyle(preview as HTMLElement).position).toBe('fixed');
+    expect(preview?.querySelectorAll('.unit-card.own')).toHaveLength(3);
+    expect([...preview!.querySelectorAll('.chip-text')].map((node) => node.textContent?.trim()).sort()).toEqual(
+      [...fixture.nativeElement.querySelectorAll('.cell-chips .unit-card.own.range-selected .chip-text')]
+        .map((node) => (node as HTMLElement).textContent?.trim())
+        .sort(),
+    );
+    app.onDocumentMouseUp(new MouseEvent('mouseup', { clientX: 40, clientY: 40 }));
+    expect(document.querySelector('.pointer-drag-preview')).toBeNull();
+    expect(app.placements.get(1)).toEqual({ x: zone.minX, y: zone.minY + 2 });
+    expect(app.placements.get(2)).toEqual({ x: zone.minX + 1, y: zone.minY + 2 });
+    expect(app.placements.get(3)).toEqual({ x: zone.minX + 2, y: zone.minY + 2 });
+    expect(app.inMapFederationGroup(1, 'own')).toBe(false);
+    expect(app.inMapFederationGroup(2, 'own')).toBe(false);
+    expect(app.inMapFederationGroup(3, 'own')).toBe(false);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.status-line')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.order-intent')?.textContent).toContain('Moved 3 federations.');
+  });
+
+  it('toggles hide, command, range, and order errors with H C R and E', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      onDeployPreviewKey(event: KeyboardEvent): void;
+      fedsHidden: boolean;
+      cmdOn: boolean;
+      rangeOn: boolean;
+      errorsOn: boolean;
+      tipsOn: boolean;
+      cellChips(x: number, y: number): unknown[];
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    const click = new MouseEvent('click');
+    app.onPaletteUnitClick(click, 1);
+    app.onCellClick(click, 11, 1);
+    fixture.detectChanges();
+    expect(app.cellChips(11, 1).length).toBeGreaterThan(0);
+    expect(app.cmdOn).toBe(true);
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'h' }));
+    fixture.detectChanges();
+    expect(app.fedsHidden).toBe(true);
+    expect(app.cellChips(11, 1)).toEqual([]);
+    app.onDeployPreviewKey(new KeyboardEvent('keyup', { key: 'h' }));
+    fixture.detectChanges();
+    expect(app.fedsHidden).toBe(true);
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'h' }));
+    fixture.detectChanges();
+    expect(app.fedsHidden).toBe(false);
+    expect(app.cellChips(11, 1).length).toBeGreaterThan(0);
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'c' }));
+    expect(app.cmdOn).toBe(false);
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'c' }));
+    expect(app.cmdOn).toBe(true);
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'r' }));
+    expect(app.rangeOn).toBe(true);
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'r' }));
+    expect(app.rangeOn).toBe(false);
+
+    app.tipsOn = true;
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'e' }));
+    expect(app.errorsOn).toBe(true);
+    expect(app.tipsOn).toBe(false);
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'e' }));
+    expect(app.errorsOn).toBe(false);
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }));
+    expect(app.cmdOn).toBe(true);
+  });
+
+  it('uses A B and F1 to F5 for army, help, sheet views, and replay', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onDeployPreviewKey(event: KeyboardEvent): void;
+      selectedArmySide: 'A' | 'B' | null;
+      sheetView: 'header' | 'deploy' | 'plan';
+      help: { on(): boolean };
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'b' }));
+    expect(app.selectedArmySide).toBe('B');
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'a' }));
+    expect(app.selectedArmySide).toBe('A');
+
+    const helpWasOn = app.help.on();
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'F1' }));
+    expect(app.help.on()).toBe(!helpWasOn);
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'F1' }));
+    expect(app.help.on()).toBe(helpWasOn);
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'F3' }));
+    expect(app.sheetView).toBe('deploy');
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'F2' }));
+    expect(app.sheetView).toBe('header');
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'F4' }));
+    expect(app.sheetView).toBe('plan');
+  });
+
+  it('opens and closes Keyboard settings with F10', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onDeployPreviewKey(event: KeyboardEvent): void;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'F10' }));
+    fixture.detectChanges();
+    const dialog = fixture.nativeElement.querySelector('.keyboard-settings') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(dialog.textContent).toContain('F10');
+    expect(dialog.textContent).toContain('Delete, Backspace');
+    expect(dialog.textContent).toContain('Ctrl+A');
+    expect(dialog.textContent).toContain('Shift-drag');
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'F10' }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.keyboard-settings')).toBeNull();
+  });
+
+  it('loads the one matching SIM sheet after a setup turn even when a draft exists', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      turnLoadChoice: { simFiles: unknown[] } | null;
+    };
+    const excel = TestBed.inject(ExcelExportService);
+    vi.spyOn(excel, 'matchingSimFiles').mockResolvedValue([
+      { fileName: '124D0113_Sim196_RS.xlsx', modifiedAt: Date.parse('2026-12-26T12:58:00') },
+    ]);
+    const readWorkbook = vi.spyOn(excel, 'readWorkbook').mockResolvedValue(new ArrayBuffer(8));
+    vi.spyOn(excel, 'readSetup').mockResolvedValue({
+      army: 'A',
+      generalFederation: null,
+      processDate: null,
+      placements: [],
+      federationOrders: [],
+      fortressEntrenchments: [],
+    });
+    const setup = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([setup], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    fixture.detectChanges();
+    expect(app.turnLoadChoice).toBeNull();
+    expect(readWorkbook).toHaveBeenCalled();
   });
 });

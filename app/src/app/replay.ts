@@ -475,7 +475,7 @@ export class ReplayComponent implements OnDestroy {
       dots.push({
         key: `${index}:${key}`,
         x: metrics.axis + (unit.x - 1) * metrics.cellW + metrics.cellW / 2,
-        y: metrics.axis + (unit.y - 1) * metrics.cellH + metrics.cellH / 2,
+        y: metrics.axisY + (unit.y - 1) * metrics.cellH + metrics.cellH / 2,
       });
     }
     if (dots.length < 2) {
@@ -511,6 +511,19 @@ export class ReplayComponent implements OnDestroy {
 
   protected fillsWindow(): boolean {
     return true;
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  protected onReplayKey(event: KeyboardEvent): void {
+    if (event.key !== 'F1' || event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+      return;
+    }
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+      return;
+    }
+    event.preventDefault();
+    this.toggleHelp();
   }
 
   @HostListener('window:resize')
@@ -651,7 +664,7 @@ export class ReplayComponent implements OnDestroy {
     if (!this.rangeOn) {
       return [];
     }
-    const { cellW, cellH, axis } = this.replayMetrics();
+    const { cellW, cellH, axis, axisY } = this.replayMetrics();
     const sight = this.rows.flat().map((cell) => ({
       x: cell.x,
       y: cell.y,
@@ -681,7 +694,7 @@ export class ReplayComponent implements OnDestroy {
         squares.push({
           key: `${estimate ? 'est' : 'now'}:${unit.side}-${unit.id}:${pixel}`,
           x: axis + (square.x - 1) * cellW,
-          y: axis + (square.y - 1) * cellH,
+          y: axisY + (square.y - 1) * cellH,
           w: cellW,
           h: cellH,
         });
@@ -707,7 +720,7 @@ export class ReplayComponent implements OnDestroy {
     if (!range) {
       return null;
     }
-    const { cellW, cellH, axis } = this.replayMetrics();
+    const { cellW, cellH, axis, axisY } = this.replayMetrics();
     const bounds = facingRangeBounds(unit, range, unit.side, 1, 45, 1, 40);
     if (!bounds) {
       return null;
@@ -715,7 +728,7 @@ export class ReplayComponent implements OnDestroy {
     return {
       key: `${unit.side}-${unit.id}`,
       x: axis + (bounds.minX - 1) * cellW,
-      y: axis + (bounds.minY - 1) * cellH,
+      y: axisY + (bounds.minY - 1) * cellH,
       w: (bounds.maxX - bounds.minX + 1) * cellW,
       h: (bounds.maxY - bounds.minY + 1) * cellH,
       color: unit.side === 'A' ? '#ef9a9a' : '#90caf9',
@@ -745,7 +758,7 @@ export class ReplayComponent implements OnDestroy {
     if (!range) {
       return null;
     }
-    const { cellW, cellH, axis } = this.replayMetrics();
+    const { cellW, cellH, axis, axisY } = this.replayMetrics();
     const bounds = facingRangeBounds(unit, range, unit.side, 1, 45, 1, 40);
     if (!bounds) {
       return null;
@@ -753,7 +766,7 @@ export class ReplayComponent implements OnDestroy {
     return {
       key: `${estimate ? 'est' : 'now'}-${unit.side}-${unit.id}`,
       x: axis + (bounds.minX - 1) * cellW,
-      y: axis + (bounds.minY - 1) * cellH,
+      y: axisY + (bounds.minY - 1) * cellH,
       w: (bounds.maxX - bounds.minX + 1) * cellW,
       h: (bounds.maxY - bounds.minY + 1) * cellH,
       color: unit.side === 'A' ? '#c62828' : '#1565c0',
@@ -817,17 +830,20 @@ export class ReplayComponent implements OnDestroy {
   private replayMetrics() {
     const cellW = this.boardCellWidth();
     const cellH = this.boardCellHeight();
-    const axis = 22;
+    const border = 1;
+    const axis = 22 + border;
+    const axisY = cellH + border;
     return {
       cellW,
       cellH,
       axis,
+      axisY,
       minX: 1,
       maxX: 45,
       minY: 1,
       maxY: 40,
-      width: axis + 45 * cellW,
-      height: axis + 40 * cellH,
+      width: axis + 45 * cellW + border,
+      height: axisY + 40 * cellH + border,
     };
   }
 

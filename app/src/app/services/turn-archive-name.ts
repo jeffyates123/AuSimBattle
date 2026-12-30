@@ -159,20 +159,20 @@ export function collectionSimFileName(
 }
 
 export function opponentSimFileName(fileName: string): string {
-  return fileName.replace(/\.xlsx$/i, '_Opp.xlsx');
+  return fileName.replace(/\.xlsx$/i, '_saved_opponent_do_not_send.xlsx');
 }
 
 export function isOpponentSimFileName(fileName: string): boolean {
   const base = fileName.split(/[/\\]/).pop() ?? fileName;
-  return /_Opp\.xlsx$/i.test(base);
+  return /_(?:Opp|saved_opponent_do_not_send)\.xlsx$/i.test(base);
 }
 
 export function opponentSimNameMatches(fileName: string, sim: number | string): boolean {
   const base = fileName.split(/[/\\]/).pop() ?? fileName;
-  if (new RegExp(`^\\d+[A-Za-z]\\d{4}_Sim${sim}_(?:RS|R|S)(?:_[0-9]+)?_Opp\\.xlsx$`, 'i').test(base)) {
+  if (new RegExp(`^\\d+[A-Za-z]\\d{4}_Sim${sim}_(?:RS|R|S)(?:_[0-9]+)?_(?:Opp|saved_opponent_do_not_send)\\.xlsx$`, 'i').test(base)) {
     return true;
   }
-  return new RegExp(`^SIM Sheet v0\\.6-.+ Sim ${sim}_(?:RS|R|S)(?:_[0-9]+)?_Opp\\.xlsx$`, 'i').test(base);
+  return new RegExp(`^SIM Sheet v0\\.6-.+ Sim ${sim}_(?:RS|R|S)(?:_[0-9]+)?_(?:Opp|saved_opponent_do_not_send)\\.xlsx$`, 'i').test(base);
 }
 
 export function turnDisplayLabel(fileName: string, text = ''): string {

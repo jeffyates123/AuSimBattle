@@ -36,12 +36,13 @@ export function createCollectionStore({ collectionRoot, publicRoot = null }) {
   async function listFolder(folder) {
     const turns = [];
     const sheets = [];
+    const sheetModified = {};
     let names = [];
     try {
       names = await fs.readdir(path.join(collectionRoot, folder));
     } catch (error) {
       if (error && error.code === 'ENOENT') {
-        return { turns, sheets };
+        return { turns, sheets, sheetModified };
       }
       throw error;
     }
@@ -53,9 +54,15 @@ export function createCollectionStore({ collectionRoot, publicRoot = null }) {
         turns.push(name);
       } else if (sheetName.test(name)) {
         sheets.push(name);
+        try {
+          const stat = await fs.stat(path.join(collectionRoot, folder, name));
+          sheetModified[name] = stat.mtimeMs;
+        } catch {
+          // Keep the sheet listed even if the timestamp cannot be read.
+        }
       }
     }
-    return { turns, sheets };
+    return { turns, sheets, sheetModified };
   }
 
   async function readIndex() {

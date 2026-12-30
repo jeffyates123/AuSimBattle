@@ -12,6 +12,11 @@ export interface SimSheetPlacement {
   y: number;
 }
 
+export interface SimFileChoice {
+  fileName: string;
+  modifiedAt: number | null;
+}
+
 export interface SimSheetSetup {
   army: ArmySide | null;
   generalFederation: number | null;
@@ -481,6 +486,21 @@ export class ExcelExportService {
     return [...new Set(names)].sort();
   }
 
+  async matchingSimFiles(header: BattleHeader, folder: string | null = null): Promise<SimFileChoice[]> {
+    const names = await this.matchingFileNames(header, folder);
+    const times = await this.sheetModifiedTimes(folder);
+    return names
+      .map((fileName) => ({ fileName, modifiedAt: times.get(fileName) ?? null }))
+      .sort((left, right) => {
+        const leftTime = left.modifiedAt ?? -1;
+        const rightTime = right.modifiedAt ?? -1;
+        if (leftTime !== rightTime) {
+          return rightTime - leftTime;
+        }
+        return names.indexOf(left.fileName) - names.indexOf(right.fileName);
+      });
+  }
+
   async matchingFileNames(header: BattleHeader, folder: string | null = null): Promise<string[]> {
     const names = new Set<string>();
     const base = this.fileName(header);
@@ -653,14 +673,36 @@ export class ExcelExportService {
     return [...new Set(urls)];
   }
 
-  private async readCollectionIndex(): Promise<{ folders?: Record<string, { sheets?: string[] }> } | null> {
+  private async sheetModifiedTimes(folder: string | null): Promise<Map<string, number>> {
+    const times = new Map<string, number>();
+    const index = await this.readCollectionIndex();
+    const folders = folder && index?.folders?.[folder] ? [folder] : Object.keys(index?.folders ?? {});
+    for (const key of folders) {
+      const modified = index?.folders?.[key]?.sheetModified ?? {};
+      for (const [fileName, value] of Object.entries(modified)) {
+        if (typeof value === 'number' && Number.isFinite(value)) {
+          const previous = times.get(fileName);
+          if (previous === undefined || value > previous) {
+            times.set(fileName, value);
+          }
+        }
+      }
+    }
+    return times;
+  }
+
+  private async readCollectionIndex(): Promise<{
+    folders?: Record<string, { sheets?: string[]; sheetModified?: Record<string, number> }>;
+  } | null> {
     for (const url of ['/api/collection/index', 'collection/index.json']) {
       try {
         const response = await fetch(url, { cache: 'no-store' });
         if (!response.ok) {
           continue;
         }
-        return (await response.json()) as { folders?: Record<string, { sheets?: string[] }> };
+        return (await response.json()) as {
+          folders?: Record<string, { sheets?: string[]; sheetModified?: Record<string, number> }>;
+        };
       } catch {
         // Try the copied public index next.
       }

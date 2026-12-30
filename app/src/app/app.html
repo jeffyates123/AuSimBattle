@@ -62,8 +62,11 @@
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="Load turn">
         <p>Choose how to load this turn.</p>
-        @for (name of turnLoadChoice.simFiles; track name) {
-          <button type="button" class="sim-choice" (click)="confirmTurnSim(name)">{{ name }}</button>
+        @for (choice of turnLoadChoice.simFiles; track choice.fileName) {
+          <button type="button" class="sim-choice sim-file-choice" (click)="confirmTurnSim(choice.fileName)">
+            <span class="sim-choice-name">{{ choice.fileName }}</span>
+            <span class="sim-choice-time">{{ simFileTime(choice.modifiedAt) }}</span>
+          </button>
         }
         @if (turnLoadChoice.hasDraft) {
           <button type="button" class="sim-choice" (click)="restoreTurnDraft()">Restore last draft</button>
@@ -207,8 +210,11 @@
     <div class="warning-backdrop">
       <div class="warning-dialog" role="alertdialog" aria-label="Choose a SIM sheet">
         <p>Choose a SIM sheet</p>
-        @for (name of simFileChoices; track name) {
-          <button type="button" class="sim-choice" (click)="loadChosenSim(name)">{{ name }}</button>
+        @for (choice of simFileChoices; track choice.fileName) {
+          <button type="button" class="sim-choice sim-file-choice" (click)="loadChosenSim(choice.fileName)">
+            <span class="sim-choice-name">{{ choice.fileName }}</span>
+            <span class="sim-choice-time">{{ simFileTime(choice.modifiedAt) }}</span>
+          </button>
         }
         <button type="button" (click)="simFileChoices = null">Cancel</button>
       </div>
@@ -264,6 +270,9 @@
   @if (!(parsedTurn && header)) {
     <div class="load-row">
       <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
+      @if (statusMessage) {
+        <p class="order-intent" [title]="statusMessage">{{ statusMessage }}</p>
+      }
       @if (loading) {
         <span class="muted">Parsing...</span>
       }
@@ -289,9 +298,6 @@
   }
   @if (betaStoreWarning) {
     <p class="error">{{ betaStoreWarning }}</p>
-  }
-  @if (statusMessage) {
-    <p class="status-line">{{ statusMessage }}</p>
   }
   @if (exportError) {
     <p class="error">{{ exportError }}</p>
@@ -345,8 +351,7 @@
                   }
                   <div class="settings-sep" role="separator"></div>
                   @if (selectedArmy && parsedTurn?.armies.length) {
-                    <button type="button" class="session-action" role="menuitem" [title]="armyChoiceLabel('Army A')" (click)="runSettingsAction('armyA')">Select Army A</button>
-                    <button type="button" class="session-action" role="menuitem" [title]="armyChoiceLabel('Army B')" (click)="runSettingsAction('armyB')">Select Army B</button>
+                    <button type="button" class="session-action" role="menuitem" [title]="armyChoiceLabel(selectedArmySide === 'A' ? 'Army B' : 'Army A')" (click)="runSettingsAction(selectedArmySide === 'A' ? 'armyB' : 'armyA')">Change to army {{ selectedArmySide === 'A' ? 'B' : 'A' }}</button>
                   }
                   <button
                     type="button"
@@ -384,7 +389,7 @@
                   @if (selectedArmy && parsedTurn?.armies.length) {
                     <button type="button" class="session-action" role="menuitem" (click)="runSettingsAction('clear')">Clear All</button>
                   }
-                  <button type="button" class="session-action" role="menuitem" title="Show what the keys do" (click)="runSettingsAction('keyboard')">Keyboard settings</button>
+                  <button type="button" class="session-action" role="menuitem" title="Show what the keys do. F10 opens this list." (click)="runSettingsAction('keyboard')">Keyboard settings</button>
                   <p class="settings-hint">Version {{ appVersion }}</p>
                 </div>
               }
@@ -642,10 +647,12 @@
                   [class.range-selected]="inDeployGroup(unit.id)"
                   [class.next-deploy]="isNextDeploy(unit.id)"
                   [class.save-error]="federationHasSaveError(unit.id)"
-                  draggable="true"
+                  [class.dragging-source]="isDragSource(unit.id)"
+                  [attr.data-unit-id]="unit.id"
+                  draggable="false"
                   (dragstart)="onUnitDragStart($event, unit.id)"
-                  (dragend)="onUnitDragEnd()"
-                  (mousedown)="onChipMouseDown($event)"
+                  (dragend)="onUnitDragEnd($event)"
+                  (mousedown)="onChipMouseDown($event, unit.id, 'own')"
                   (click)="onPaletteUnitClick($event, unit.id)"
                   (contextmenu)="onChipContextMenu($event, unit.id, 'own')"
                   (mouseenter)="hoverFed(unit, 'own', $event)"
@@ -688,6 +695,8 @@
           @for (cell of row; track cell.x) {
             <div
               class="cell"
+              [attr.data-x]="cell.x"
+              [attr.data-y]="cell.y"
               [style.background-color]="heightColor(cell.height)"
               [style.box-shadow]="cellShadow(cell)"
               [class.zone-n]="onZoneEdge(cell, 'n')"
@@ -704,9 +713,10 @@
               [class.pioneer-ok]="pioneerMark(cell.x, cell.y) === 'ok'"
               [class.pioneer-bad]="pioneerMark(cell.x, cell.y) === 'bad'"
               [class.melee-illegal]="meleeIllegal(cell.x, cell.y)"
+              [class.drop-target]="isDropTarget(cell.x, cell.y)"
               (mousedown)="onCellMouseDown($event, cell.x, cell.y)"
               (mouseenter)="onCellMouseEnter($event, cell.x, cell.y)"
-              (dragover)="onCellDragOver($event)"
+              (dragover)="onCellDragOver($event, cell.x, cell.y)"
               (drop)="onCellDrop($event, cell.x, cell.y)"
               (click)="onCellClick($event, cell.x, cell.y)"
               (contextmenu)="onCellContextMenu($event, cell.x, cell.y)"
@@ -750,12 +760,13 @@
                         [class.waits-attack]="waitsToAttack(occupant.unit.id, occupant.kind)"
                         [class.commander-fed]="isCommanderFederation(occupant.unit.id, occupant.kind)"
                         [class.group-dragging]="draggingMapGroup && inMapFederationGroup(occupant.unit.id, occupant.kind)"
-                        [attr.draggable]="occupant.kind === 'own' && chipDragEnabled(occupant.unit)"
-                        (mousedown)="onChipMouseDown($event)"
+                        [class.dragging-source]="occupant.kind === 'own' && isDragSource(occupant.unit.id)"
+                        draggable="false"
+                        (mousedown)="onChipMouseDown($event, occupant.unit.id, occupant.kind)"
                         (click)="onChipClick($event, occupant.unit.id, occupant.kind)"
                         (contextmenu)="onChipContextMenu($event, occupant.unit.id, occupant.kind)"
                         (dragstart)="occupant.kind === 'own' && chipDragEnabled(occupant.unit) && onUnitDragStart($event, occupant.unit.id)"
-                        (dragend)="occupant.kind === 'own' && onUnitDragEnd()"
+                        (dragend)="occupant.kind === 'own' && onUnitDragEnd($event)"
                         (mouseenter)="hoverFed(occupant.unit, occupant.kind, $event)"
                         (mousemove)="moveFedTip($event)"
                         (mouseleave)="leaveFed($event)"
@@ -778,7 +789,7 @@
           }
         }
       </div>
-      <svg class="range-overlay" [attr.viewBox]="rangeViewBox()" aria-hidden="true">
+      <svg class="range-overlay" [attr.viewBox]="rangeViewBox()" [attr.width]="rangeOverlayWidth()" [attr.height]="rangeOverlayHeight()" aria-hidden="true">
         @if (commanderInfluenceBoundary(); as influence) {
           <path class="commander-influence-boundary-halo" [attr.d]="influence" fill="none" stroke="#102028" stroke-width="7" stroke-linejoin="miter" stroke-linecap="square" />
           <path class="commander-influence-boundary" [attr.d]="influence" fill="none" stroke="#00e5ff" stroke-width="3.5" stroke-linejoin="miter" stroke-linecap="square" />
@@ -811,7 +822,7 @@
             [attr.y2]="line.y2"
             [attr.stroke]="line.blocked ? '#ff1744' : line.fire ? '#ff9100' : '#ffffff'"
             stroke-width="3"
-            [attr.stroke-dasharray]="line.fire ? '7 5' : null"
+            [attr.stroke-dasharray]="line.alt ? '2 4' : line.fire ? '7 5' : null"
           />
         }
       </svg>

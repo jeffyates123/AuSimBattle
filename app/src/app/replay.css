@@ -110,8 +110,8 @@ app-replay .turn-label {
   position: absolute;
   left: 0;
   top: 0;
-  width: calc(var(--axis-w) + 45 * var(--cell-w));
-  height: calc(var(--axis-w) + 40 * var(--cell-h));
+  width: calc(var(--axis-w) + 45 * var(--cell-w) + 2px);
+  height: calc(41 * var(--cell-h) + 2px);
   pointer-events: none;
   z-index: 3;
 }

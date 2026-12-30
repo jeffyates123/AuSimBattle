@@ -28,7 +28,7 @@ The replay map marks fortress entrenchments from the planner launch and `ii` mar
 
 ## Help
 
-Help starts off. With Help on, click a federation to see the order and formation from the current round. The results listing does not print additional orders or destinations, so the panel cannot show those.
+Help starts off. **F1** toggles Help. With Help on, click a federation to see the order and formation from the current round. The results listing does not print additional orders or destinations, so the panel cannot show those.
 
 ## What this screen does not do
 

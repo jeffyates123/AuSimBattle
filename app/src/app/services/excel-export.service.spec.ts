@@ -114,7 +114,7 @@ describe('ExcelExportService.readSetup', () => {
         return new Response(
           JSON.stringify({
             folders: {
-              '124_D': { sheets: ['124D0113_Sim196_S.xlsx', '124D0113_Sim196_S_Opp.xlsx'] },
+              '124_D': { sheets: ['124D0113_Sim196_S.xlsx', '124D0113_Sim196_S_Opp.xlsx', '124D0113_Sim196_S_saved_opponent_do_not_send.xlsx'] },
             },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -125,8 +125,46 @@ describe('ExcelExportService.readSetup', () => {
     try {
       const header = { state: 'Denmark', gameId: 'AU-124', simulationNumber: 196 } as BattleHeader;
       await expect(service.matchingFileNames(header, '124_D')).resolves.toEqual(['124D0113_Sim196_S.xlsx']);
-      await expect(service.matchingOpponentFileNames(header, '124_D')).resolves.toEqual(['124D0113_Sim196_S_Opp.xlsx']);
+      await expect(service.matchingOpponentFileNames(header, '124_D')).resolves.toEqual([
+        '124D0113_Sim196_S_Opp.xlsx',
+        '124D0113_Sim196_S_saved_opponent_do_not_send.xlsx',
+      ]);
       await expect(service.gameHasSimSheet('124', 196)).resolves.toBe(true);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('lists matching SIM sheets newest first with the file time', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/collection/index') || url.includes('collection/index.json')) {
+        return new Response(
+          JSON.stringify({
+            folders: {
+              '124_D': {
+                sheets: ['124D0113_Sim196_RS.xlsx', '124D0113_Sim196_RS_1.xlsx', '124D0113_Sim196_RS_2.xlsx'],
+                sheetModified: {
+                  '124D0113_Sim196_RS.xlsx': 1000,
+                  '124D0113_Sim196_RS_1.xlsx': 3000,
+                  '124D0113_Sim196_RS_2.xlsx': 2000,
+                },
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(null, { status: 404 });
+    }) as typeof fetch;
+    try {
+      const header = { state: 'Denmark', gameId: 'AU-124', simulationNumber: 196 } as BattleHeader;
+      await expect(service.matchingSimFiles(header, '124_D')).resolves.toEqual([
+        { fileName: '124D0113_Sim196_RS_1.xlsx', modifiedAt: 3000 },
+        { fileName: '124D0113_Sim196_RS_2.xlsx', modifiedAt: 2000 },
+        { fileName: '124D0113_Sim196_RS.xlsx', modifiedAt: 1000 },
+      ]);
     } finally {
       globalThis.fetch = originalFetch;
     }

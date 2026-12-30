@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectorRef, Component, HostListener } from '@angular/core';
+import { AfterViewInit, ChangeDetectorRef, Component, ElementRef, HostListener } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { BattleHeader, FederationOrder } from './models/battle';
@@ -15,7 +15,7 @@ import {
 } from './models/turn';
 import { DraftService } from './services/draft.service';
 import { BetaDataService } from './services/beta-data.service';
-import { ExcelExportService, SimSheetSetup } from './services/excel-export.service';
+import { ExcelExportService, SimFileChoice, SimSheetSetup } from './services/excel-export.service';
 import { RulesService } from './services/rules.service';
 import { ReplayHandoffService } from './services/replay-handoff.service';
 import { ReplayParserService } from './services/replay-parser.service';
@@ -114,7 +114,7 @@ type OrderClipboard = {
   styleUrl: './app.css',
   templateUrl: './app.html',
 })
-export class App {
+export class App implements AfterViewInit {
   protected readonly chipDisplayModes = [
     { value: 'shortName', label: 'Type', short: 'Ty', row: 1 },
     { value: 'experience', label: 'Experience', short: 'EF', row: 1 },
@@ -154,8 +154,8 @@ export class App {
   private readonly saveNoticeStorageKey = 'ausim.save-notice';
   private pendingSimSaveAs = false;
   protected orderWarning: string[] | null = null;
-  protected simFileChoices: string[] | null = null;
-  protected turnLoadChoice: { simFiles: string[]; hasDraft: boolean } | null = null;
+  protected simFileChoices: SimFileChoice[] | null = null;
+  protected turnLoadChoice: { simFiles: SimFileChoice[]; hasDraft: boolean } | null = null;
   protected turnKindChoice: { text: string; fileName: string } | null = null;
   protected clearAllPrompt = false;
   protected get fullWidth(): boolean {
@@ -173,17 +173,33 @@ export class App {
   protected showMovementPath = false;
   protected readonly keyboardSettings = [
     { keys: 'Esc', does: 'Cancel a follow pick, map paint, or zoom pick. Close the view menu, Settings, or Keyboard settings. Clear the federation selection. Otherwise open Settings.' },
+    { keys: 'F10', does: 'Open Keyboard settings. Press again to close.' },
+    { keys: 'F1', does: 'Toggle Help.' },
+    { keys: 'F2', does: 'Open Header.' },
+    { keys: 'F3', does: 'Open Deploy.' },
+    { keys: 'F4', does: 'Open Orders.' },
+    { keys: 'F5', does: 'Open the replay when a results file is in memory.' },
+    { keys: 'A', does: 'Select Army A.' },
+    { keys: 'B', does: 'Select Army B.' },
+    { keys: 'H', does: 'Toggle Hide, the same as the Hide button.' },
+    { keys: 'C', does: 'Toggle CMD, the same as the CMD button.' },
+    { keys: 'R', does: 'Toggle RG, the same as the RG button.' },
+    { keys: 'E', does: 'Toggle Err, the same as the Err button.' },
     { keys: 'Ctrl+Z', does: 'Undo the last order change.' },
     { keys: 'Ctrl+Y', does: 'Redo the last undo.' },
+    { keys: 'Ctrl+S', does: 'Save the current SIM sheet.' },
     { keys: 'Ctrl+Shift+S', does: 'Save the SIM sheet to a folder and name you choose.' },
     { keys: 'Ctrl+C', does: 'Copy orders from the focused own federation, including when several are selected.' },
     { keys: 'Ctrl+V', does: 'Paste copied orders onto the selected federation or federations.' },
     { keys: 'Ctrl+A', does: 'Select every placed own federation.' },
-    { keys: 'Delete', does: 'Return the selected placed federations to the tray.' },
+    { keys: 'Delete, Backspace', does: 'Return the selected placed federations to the tray.' },
     { keys: 'Shift', does: 'Hold to preview a tray range or a map select box.' },
+    { keys: 'Click', does: 'Select a federation. Click an empty map square to clear the selection. Click a tray federation, then a setup square, to place it.' },
     { keys: 'Shift-click', does: 'Select a tray range or a map box from the last selected federation.' },
     { keys: 'Ctrl-click', does: 'Add or remove one own federation from the selection.' },
+    { keys: 'Drag', does: 'Move a placed federation, or place a tray federation. Drag a placed federation back to the tray to return it.' },
     { keys: 'Drag on empty map', does: 'Draw a box and select the own federations inside it.' },
+    { keys: 'Shift-drag', does: 'With a map or tray selection, drag a box and paste the selection into it. Federations that do not fit stay selected.' },
     { keys: 'Right-click', does: 'Open federation or paint settings. On an editable order button, clear that value.' },
   ] as const;
   private readonly heightNumbersStorageKey = 'ausim.show-height-numbers';
@@ -191,6 +207,10 @@ export class App {
   private inspectedSquare: { x: number; y: number } | null = null;
   private laptopRowHeight = 21;
   private laptopRowFitQueued = false;
+  private laptopRowFitPasses = 0;
+  private laptopRowFitLocked = false;
+  private mapFrameObserver: ResizeObserver | null = null;
+  private observedMapFrame: HTMLElement | null = null;
   private lastOpenSheetView: 'header' | 'deploy' = 'header';
   private readonly sheetPanelStorageKey = 'ausim.sheet-panel';
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
@@ -323,6 +343,10 @@ export class App {
   private mapBandMoved = false;
   private mapBandAdditive = false;
   private bandJustFinished = false;
+  private pasteBoxStart: { x: number; y: number } | null = null;
+  private pasteBoxHover: { x: number; y: number } | null = null;
+  private pasteBoxMoved = false;
+  private pasteJustFinished = false;
   private sheetFedNo = new Map<number, number>();
   private layoutRevision = 0;
   private readonly chipPositionOverride = new Map<number, Coordinate>();
@@ -342,8 +366,15 @@ export class App {
   private lastDropAt = 0;
   private lastPaletteDragAt = 0;
   private draggingUnitId: number | null = null;
+  private dropTargetCell: { x: number; y: number } | null = null;
+  private dropHandled = false;
   private groupDragPreview: HTMLElement | null = null;
   protected draggingMapGroup = false;
+  protected chipDragActive = false;
+  private chipPointerDrag: { unitId: number; x: number; y: number; moved: boolean } | null = null;
+  private chipDragJustFinished = false;
+  private pointerDragPreview: HTMLElement | null = null;
+  private pointerDragHotspot = { x: 16, y: 12 };
   private shiftHeld = false;
   private activeBattleId: string | null = null;
   protected rows: MapCell[][] = [];
@@ -369,6 +400,7 @@ export class App {
     private readonly replayParser: ReplayParserService,
     protected readonly help: HelpService,
     protected readonly layout: BoardLayoutService,
+    private readonly host: ElementRef<HTMLElement>,
   ) {
     const orders = this.rules.getSimBattleStore().orders;
     orders.formationOrders.forEach((item) => {
@@ -406,6 +438,10 @@ export class App {
       }
     }
     this.saveNotice = this.readSaveNotice();
+  }
+
+  ngAfterViewInit(): void {
+    this.queueLaptopRowFit();
   }
 
   protected async onTurnFileSelected(event: Event): Promise<void> {
@@ -571,6 +607,9 @@ export class App {
 
   protected onUnitDragStart(event: DragEvent, unitId: number): void {
     this.draggingUnitId = unitId;
+    this.dropTargetCell = null;
+    this.dropHandled = false;
+    this.chipDragActive = true;
     event.dataTransfer?.setData('text/plain', String(unitId));
     if (event.dataTransfer) {
       event.dataTransfer.effectAllowed = 'move';
@@ -584,16 +623,32 @@ export class App {
     }
     if (this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId)) {
       this.showGroupDragPreview(event, unitId);
+    } else {
+      this.showChipDragPreview(event, unitId);
     }
+    this.changeDetector.markForCheck();
   }
 
-  protected onUnitDragEnd(): void {
+  protected onUnitDragEnd(_event?: DragEvent): void {
+    const unitId = this.draggingUnitId;
+    const target = this.dropTargetCell;
+    if (!this.dropHandled && unitId && target) {
+      this.finishCellDrop(unitId, target.x, target.y);
+    }
     this.draggingUnitId = null;
+    this.dropTargetCell = null;
+    this.dropHandled = false;
+    this.chipDragActive = false;
     this.lastPaletteDragAt = performance.now();
     this.clearGroupDragPreview();
+    this.changeDetector.markForCheck();
   }
 
   protected onPaletteUnitClick(event: MouseEvent, unitId: number): void {
+    if (this.chipDragJustFinished) {
+      this.chipDragJustFinished = false;
+      return;
+    }
     if (this.mapPaint) {
       this.applyMapPaint(unitId, 'own');
       return;
@@ -671,6 +726,14 @@ export class App {
 
   protected onChipClick(event: MouseEvent, unitId: number, kind: 'own' | 'enemy'): void {
     event.stopPropagation();
+    if (this.chipDragJustFinished) {
+      this.chipDragJustFinished = false;
+      return;
+    }
+    if (this.pasteJustFinished) {
+      this.pasteJustFinished = false;
+      return;
+    }
     if (this.zoomPicking) {
       const unit = this.federationUnit(unitId, kind);
       const coord = unit ? (kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit)) : null;
@@ -1251,6 +1314,9 @@ export class App {
     if (event.button !== 0) {
       return;
     }
+    if (this.beginPasteBox(event, x, y)) {
+      return;
+    }
     if (
       this.zoomPicking ||
       this.mapPaint ||
@@ -1272,12 +1338,58 @@ export class App {
     this.mapSelectHover = { x, y };
   }
 
-  protected onChipMouseDown(event: MouseEvent): void {
+  protected onChipMouseDown(event: MouseEvent, unitId?: number, kind?: 'own' | 'enemy'): void {
     event.stopPropagation();
+    if (unitId === undefined || kind !== 'own' || event.button !== 0) {
+      return;
+    }
+    const unit = this.federationUnit(unitId, 'own');
+    const coord = unit ? this.displayedOwnCoordinate(unit) : null;
+    if (coord && this.beginPasteBox(event, coord.x, coord.y)) {
+      return;
+    }
+    if (event.shiftKey && this.hasPasteSelection()) {
+      return;
+    }
+    this.chipPointerDrag = { unitId, x: event.clientX, y: event.clientY, moved: false };
   }
 
-  @HostListener('document:mouseup')
-  protected onDocumentMouseUp(): void {
+  @HostListener('document:mousemove', ['$event'])
+  protected onDocumentMouseMove(event: MouseEvent): void {
+    const drag = this.chipPointerDrag;
+    if (!drag || event.buttons !== 1) {
+      return;
+    }
+    if (!drag.moved && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 4) {
+      return;
+    }
+    if (!drag.moved) {
+      drag.moved = true;
+      this.beginChipPointerDrag(drag.unitId);
+    }
+    this.updatePointerDropTarget(event);
+    this.movePointerDragPreview(event);
+  }
+
+  @HostListener('document:mouseup', ['$event'])
+  protected onDocumentMouseUp(event?: MouseEvent): void {
+    if (this.chipPointerDrag?.moved) {
+      this.finishChipPointerDrag(event);
+      return;
+    }
+    this.chipPointerDrag = null;
+    if (this.pasteBoxStart) {
+      const start = this.pasteBoxStart;
+      const end = this.pasteBoxHover ?? start;
+      const moved = this.pasteBoxMoved;
+      this.clearPasteBox();
+      if (moved) {
+        this.pasteJustFinished = true;
+        this.pasteSelectionIntoBox(start, end);
+      }
+      this.changeDetector.markForCheck();
+      return;
+    }
     const start = this.mapBandStart;
     const moved = this.mapBandMoved;
     const additive = this.mapBandAdditive;
@@ -1299,6 +1411,7 @@ export class App {
   }
 
   protected onCellMouseEnter(event: MouseEvent, x: number, y: number): void {
+    this.onPasteBoxMove(x, y);
     this.onDeployPreviewMove(event, x, y);
     this.onMapDeployPreviewMove(event, x, y);
     this.onMapSelectPreviewMove(event, x, y);
@@ -1308,40 +1421,360 @@ export class App {
     }
   }
 
-  protected onCellDragOver(event: DragEvent): void {
+  protected onCellDragOver(event: DragEvent, x: number, y: number): void {
     event.preventDefault();
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = 'move';
     }
+    if (!this.sameCell(this.dropTargetCell, { x, y })) {
+      this.dropTargetCell = { x, y };
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  protected isDropTarget(x: number, y: number): boolean {
+    return this.chipDragActive && this.inDragDestinationBox(x, y);
+  }
+
+  private beginChipPointerDrag(unitId: number): void {
+    this.draggingUnitId = unitId;
+    this.dropTargetCell = null;
+    this.dropHandled = false;
+    this.chipDragActive = true;
+    if (this.placements.has(unitId) && !this.selectedMapFederations.includes(unitId)) {
+      const unit = this.federationUnit(unitId, 'own');
+      const coord = unit ? this.displayedOwnCoordinate(unit) : null;
+      if (coord) {
+        this.selectOnlyMapFederation(unitId, coord);
+      }
+    }
+    this.draggingMapGroup = this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId);
+    this.showPointerDragPreview(unitId);
+    this.changeDetector.markForCheck();
+  }
+
+  private updatePointerDropTarget(event: MouseEvent): void {
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    const cell = hit instanceof Element ? hit.closest('.cell') : null;
+    if (cell instanceof HTMLElement) {
+      const x = Number(cell.dataset['x']);
+      const y = Number(cell.dataset['y']);
+      if (this.onMap(x, y) && !this.sameCell(this.dropTargetCell, { x, y })) {
+        this.dropTargetCell = { x, y };
+        this.changeDetector.markForCheck();
+      }
+      return;
+    }
+    if (this.dropTargetCell) {
+      this.dropTargetCell = null;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  private finishChipPointerDrag(event?: MouseEvent): void {
+    const unitId = this.chipPointerDrag?.unitId ?? this.draggingUnitId;
+    if (event) {
+      this.updatePointerDropTarget(event);
+    }
+    const target = this.dropTargetCell;
+    const hit = event ? document.elementFromPoint(event.clientX, event.clientY) : null;
+    const overTray = hit instanceof Element && !!hit.closest('#deploy-panel');
+    this.chipPointerDrag = null;
+    this.chipDragJustFinished = true;
+    if (unitId && overTray) {
+      this.dropHandled = true;
+      if (this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId)) {
+        this.returnSelectedToPool();
+      } else {
+        this.returnToPool(unitId);
+      }
+    } else if (unitId && target) {
+      this.finishCellDrop(unitId, target.x, target.y);
+    }
+    this.draggingUnitId = null;
+    this.dropTargetCell = null;
+    this.dropHandled = false;
+    this.chipDragActive = false;
+    this.draggingMapGroup = false;
+    this.lastPaletteDragAt = performance.now();
+    this.clearPointerDragPreview();
+    this.clearGroupDragPreview();
+    this.changeDetector.markForCheck();
+  }
+
+  private showPointerDragPreview(unitId: number): void {
+    this.clearPointerDragPreview();
+    const preview = document.createElement('div');
+    preview.className = 'pointer-drag-preview';
+    const mapGroup = this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId);
+    const trayGroup = !mapGroup && !!this.deployGroup && this.deployGroup.length > 1 && this.deployGroup.includes(unitId);
+    if (mapGroup) {
+      this.fillMapGroupDragPreview(preview, unitId);
+    } else if (trayGroup) {
+      this.fillTrayGroupDragPreview(preview, this.deployGroup ?? [unitId], unitId);
+    } else {
+      this.fillSingleDragPreview(preview, unitId);
+    }
+    this.stampDragPreview(preview);
+    preview.style.position = 'fixed';
+    preview.style.zIndex = '40';
+    preview.style.pointerEvents = 'none';
+    document.body.appendChild(preview);
+    this.pointerDragPreview = preview;
+  }
+
+  private stampDragPreview(node: HTMLElement): void {
+    const sample = this.host.nativeElement.querySelector('*');
+    const contentAttr = sample
+      ? [...sample.attributes].find((attr) => attr.name.startsWith('_ngcontent'))
+      : null;
+    if (!contentAttr) {
+      return;
+    }
+    const stamp = (element: Element): void => {
+      element.setAttribute(contentAttr.name, contentAttr.value);
+      for (const child of element.children) {
+        stamp(child);
+      }
+    };
+    stamp(node);
+  }
+
+  private fillSingleDragPreview(preview: HTMLElement, unitId: number): void {
+    const chip = this.cloneDragChip(unitId);
+    const live = this.liveDragChip(unitId);
+    const rect = live?.getBoundingClientRect();
+    const width = Math.max((rect?.width ?? 44) * 1.35, 52);
+    const height = Math.max((rect?.height ?? 28) * 1.35, 34);
+    preview.style.width = `${width}px`;
+    preview.style.height = `${height}px`;
+    if (chip) {
+      chip.style.width = '100%';
+      chip.style.height = '100%';
+      preview.appendChild(chip);
+    }
+    this.pointerDragHotspot = { x: width / 2, y: height / 2 };
+  }
+
+  private fillMapGroupDragPreview(preview: HTMLElement, draggedId: number): void {
+    const members: Array<{ unit: FederationUnit; coord: Coordinate }> = [];
+    for (const id of this.selectedMapFederations) {
+      const unit = this.federationUnit(id, 'own');
+      const coord = unit ? this.displayedOwnCoordinate(unit) : null;
+      if (unit && coord) {
+        members.push({ unit, coord });
+      }
+    }
+    const dragged = members.find((member) => member.unit.id === draggedId);
+    const sample = document.querySelector('.map-grid .cell');
+    const cellRect = sample?.getBoundingClientRect();
+    const cellW = cellRect?.width || 44;
+    const cellH = cellRect?.height || 28;
+    if (!dragged || members.length < 2) {
+      this.fillSingleDragPreview(preview, draggedId);
+      return;
+    }
+    const minX = Math.min(...members.map((member) => member.coord.x));
+    const minY = Math.min(...members.map((member) => member.coord.y));
+    const maxX = Math.max(...members.map((member) => member.coord.x));
+    const maxY = Math.max(...members.map((member) => member.coord.y));
+    preview.style.width = `${(maxX - minX + 1) * cellW}px`;
+    preview.style.height = `${(maxY - minY + 1) * cellH}px`;
+    const byCell = new Map<string, FederationUnit[]>();
+    for (const member of members) {
+      const key = this.coordKey(member.coord.x, member.coord.y);
+      const list = byCell.get(key) ?? [];
+      list.push(member.unit);
+      byCell.set(key, list);
+    }
+    for (const [key, units] of byCell) {
+      const [xText, yText] = key.split(',');
+      const cellBox = document.createElement('div');
+      cellBox.className = units.length > 1 ? 'group-drag-cell stacked' : 'group-drag-cell';
+      cellBox.style.left = `${(Number(xText) - minX) * cellW}px`;
+      cellBox.style.top = `${(Number(yText) - minY) * cellH}px`;
+      cellBox.style.width = `${cellW}px`;
+      cellBox.style.height = `${cellH}px`;
+      for (const unit of units) {
+        const chip = this.cloneDragChip(unit.id);
+        if (chip) {
+          cellBox.appendChild(chip);
+        }
+      }
+      preview.appendChild(cellBox);
+    }
+    this.pointerDragHotspot = {
+      x: (dragged.coord.x - minX) * cellW + cellW / 2,
+      y: (dragged.coord.y - minY) * cellH + cellH / 2,
+    };
+  }
+
+  private fillTrayGroupDragPreview(preview: HTMLElement, ids: number[], draggedId: number): void {
+    const live = this.liveDragChip(draggedId);
+    const rect = live?.getBoundingClientRect();
+    const cellW = Math.max(rect?.width ?? 44, 44);
+    const cellH = Math.max(rect?.height ?? 28, 28);
+    preview.style.width = `${ids.length * cellW}px`;
+    preview.style.height = `${cellH}px`;
+    ids.forEach((id, index) => {
+      const chip = this.cloneDragChip(id);
+      if (!chip) {
+        return;
+      }
+      chip.style.position = 'absolute';
+      chip.style.left = `${index * cellW}px`;
+      chip.style.top = '0';
+      chip.style.width = `${cellW}px`;
+      chip.style.height = `${cellH}px`;
+      preview.appendChild(chip);
+    });
+    const draggedIndex = Math.max(0, ids.indexOf(draggedId));
+    this.pointerDragHotspot = { x: draggedIndex * cellW + cellW / 2, y: cellH / 2 };
+  }
+
+  private liveDragChip(unitId: number): HTMLElement | null {
+    const live = document.querySelector(`.unit-card.own[data-unit-id="${unitId}"]`);
+    return live instanceof HTMLElement ? live : null;
+  }
+
+  private cloneDragChip(unitId: number): HTMLElement | null {
+    const live = this.liveDragChip(unitId);
+    if (!live) {
+      return null;
+    }
+    const chip = live.cloneNode(true) as HTMLElement;
+    chip.removeAttribute('draggable');
+    chip.classList.remove('dragging-source', 'group-dragging');
+    chip.style.width = '100%';
+    chip.style.height = '100%';
+    chip.style.opacity = '1';
+    return chip;
+  }
+
+  private movePointerDragPreview(event: MouseEvent): void {
+    if (!this.pointerDragPreview) {
+      return;
+    }
+    this.pointerDragPreview.style.left = `${event.clientX - this.pointerDragHotspot.x}px`;
+    this.pointerDragPreview.style.top = `${event.clientY - this.pointerDragHotspot.y}px`;
+    const box = this.pointerDragPreview.getBoundingClientRect();
+    const left = Math.min(Math.max(0, box.left), Math.max(0, window.innerWidth - box.width));
+    const top = Math.min(Math.max(0, box.top), Math.max(0, window.innerHeight - box.height));
+    this.pointerDragPreview.style.left = `${left}px`;
+    this.pointerDragPreview.style.top = `${top}px`;
+  }
+
+  private clearPointerDragPreview(): void {
+    this.pointerDragPreview?.remove();
+    this.pointerDragPreview = null;
+  }
+
+  private inDragDestinationBox(x: number, y: number): boolean {
+    const bounds = this.dragDestinationBounds();
+    return !!bounds && x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY;
+  }
+
+  private dragDestinationBounds(): { minX: number; maxX: number; minY: number; maxY: number } | null {
+    if (!this.chipDragActive || !this.dropTargetCell || this.draggingUnitId === null) {
+      return null;
+    }
+    const ids = this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(this.draggingUnitId)
+      ? this.selectedMapFederations
+      : [this.draggingUnitId];
+    const originUnit = this.federationUnit(this.draggingUnitId, 'own');
+    const origin = originUnit ? this.displayedOwnCoordinate(originUnit) : this.dropTargetCell;
+    if (!origin) {
+      return { minX: this.dropTargetCell.x, maxX: this.dropTargetCell.x, minY: this.dropTargetCell.y, maxY: this.dropTargetCell.y };
+    }
+    const dx = this.dropTargetCell.x - origin.x;
+    const dy = this.dropTargetCell.y - origin.y;
+    const coords = ids
+      .map((id) => {
+        const unit = this.federationUnit(id, 'own');
+        return unit ? this.displayedOwnCoordinate(unit) : null;
+      })
+      .filter((coord): coord is Coordinate => !!coord)
+      .map((coord) => ({ x: coord.x + dx, y: coord.y + dy }));
+    if (!coords.length) {
+      return { minX: this.dropTargetCell.x, maxX: this.dropTargetCell.x, minY: this.dropTargetCell.y, maxY: this.dropTargetCell.y };
+    }
+    return {
+      minX: Math.min(...coords.map((coord) => coord.x)),
+      maxX: Math.max(...coords.map((coord) => coord.x)),
+      minY: Math.min(...coords.map((coord) => coord.y)),
+      maxY: Math.max(...coords.map((coord) => coord.y)),
+    };
+  }
+
+  private selectedGroupBounds(): { minX: number; maxX: number; minY: number; maxY: number } | null {
+    if (this.selectedMapFederations.length < 2) {
+      return null;
+    }
+    const coords = this.selectedMapFederations
+      .map((id) => {
+        const unit = this.federationUnit(id, 'own');
+        return unit ? this.displayedOwnCoordinate(unit) : null;
+      })
+      .filter((coord): coord is Coordinate => !!coord);
+    if (coords.length < 2) {
+      return null;
+    }
+    return {
+      minX: Math.min(...coords.map((coord) => coord.x)),
+      maxX: Math.max(...coords.map((coord) => coord.x)),
+      minY: Math.min(...coords.map((coord) => coord.y)),
+      maxY: Math.max(...coords.map((coord) => coord.y)),
+    };
+  }
+
+  protected isDragSource(unitId: number): boolean {
+    if (!this.chipDragActive || this.draggingUnitId === null) {
+      return false;
+    }
+    if (this.draggingUnitId === unitId) {
+      return true;
+    }
+    if (this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId)) {
+      return true;
+    }
+    return !!(this.deployGroup && this.deployGroup.length > 1 && this.deployGroup.includes(unitId));
   }
 
   protected onCellDrop(event: DragEvent, x: number, y: number): void {
     event.preventDefault();
-    this.lastDropAt = performance.now();
     const unitId = this.droppedUnitId(event);
     if (!unitId) {
       return;
     }
+    this.finishCellDrop(unitId, x, y);
+  }
+
+  private finishCellDrop(unitId: number, x: number, y: number): void {
+    this.dropHandled = true;
+    this.lastDropAt = performance.now();
     const placed = this.placements.has(unitId);
     if (placed && this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId)) {
       this.dropSelectedMapFederations(unitId, x, y);
+      this.changeDetector.markForCheck();
       return;
     }
     if (!placed && this.deployGroup && this.deployGroup.length > 1 && this.deployGroup.includes(unitId)) {
       this.dropTrayGroup(x, y);
+      this.changeDetector.markForCheck();
       return;
     }
     if (placed && !this.isDestinationMode(this.chipDisplayMode)) {
       if (this.placeFederation(unitId, x, y)) {
-        this.keepMovedSelection([unitId], unitId);
+        this.clearSelectionAfterMove();
       }
+      this.changeDetector.markForCheck();
       return;
     }
     if (this.isDestinationMode(this.chipDisplayMode)) {
       if (this.setDestination(unitId, this.chipDisplayMode, x, y)) {
         this.statusMessage = `Set ${this.coordinateLabel(this.chipDisplayMode)} for federation ${unitId} to ${x}/${y}.`;
         if (placed) {
-          this.keepMovedSelection([unitId], unitId);
+          this.clearSelectionAfterMove();
         } else {
           this.selectFederation(unitId, 'own');
           this.armedFederationId = unitId;
@@ -1350,9 +1783,11 @@ export class App {
       if (!placed && this.inSelectedSetup(x, y)) {
         this.placeFederation(unitId, x, y);
       }
+      this.changeDetector.markForCheck();
       return;
     }
     this.placeFederation(unitId, x, y);
+    this.changeDetector.markForCheck();
   }
 
   private dropSelectedMapFederations(draggedId: number, x: number, y: number): void {
@@ -1404,27 +1839,18 @@ export class App {
     } finally {
       this.endUndo();
     }
-    this.keepMovedSelection(
-      moves.map((move) => move.id),
-      draggedId,
-    );
+    this.clearSelectionAfterMove();
     this.statusMessage = destinationMode
       ? `Set ${this.coordinateLabel(destinationMode)} for ${moves.length} federations.`
       : `Moved ${moves.length} federations.`;
     this.changeDetector.markForCheck();
   }
 
-  private keepMovedSelection(ids: number[], focusId: number): void {
-    const kept = ids.filter((id) => this.placements.has(id) || this.federationUnit(id, 'own'));
-    this.selectedMapFederations = kept.length ? kept : [focusId];
-    this.mapSelectionStartId = focusId;
-    this.selectFederation(focusId, 'own');
-    this.armedFederationId = focusId;
-    const unit = this.federationUnit(focusId, 'own');
-    const coord = unit ? this.displayedOwnCoordinate(unit) : null;
-    this.mapSelectAnchor = coord ? { x: coord.x, y: coord.y } : null;
-    this.mapSelectHover = null;
-    this.mapSelectPointer = coord ? { x: coord.x, y: coord.y } : null;
+  private clearSelectionAfterMove(): void {
+    this.clearMapFederationSelection();
+    this.clearMapSelectMark();
+    this.highlightedFederationId = null;
+    this.armedFederationId = null;
     this.lastPlacedFederationId = null;
     this.clearMapDeployAreaMark();
   }
@@ -1525,6 +1951,30 @@ export class App {
       orderRow.alternative.destination2 = { x: coord.x, y: coord.y };
     }
     this.chipPositionOverride.delete(unitId);
+  }
+
+  private showChipDragPreview(event: DragEvent, unitId: number): void {
+    this.clearGroupDragPreview();
+    const source = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+    if (!source || !event.dataTransfer) {
+      return;
+    }
+    const preview = source.cloneNode(true) as HTMLElement;
+    preview.classList.add('unit-drag-preview');
+    preview.removeAttribute('draggable');
+    const rect = source.getBoundingClientRect();
+    const width = Math.max(rect.width * 1.7, 52);
+    const height = Math.max(rect.height * 1.7, 34);
+    preview.style.position = 'fixed';
+    preview.style.top = '-2000px';
+    preview.style.left = '-2000px';
+    preview.style.width = `${width}px`;
+    preview.style.height = `${height}px`;
+    preview.style.pointerEvents = 'none';
+    (source.closest('app-root') ?? document.body).appendChild(preview);
+    this.groupDragPreview = preview;
+    event.dataTransfer.setDragImage(preview, width / 2, height / 2);
+    this.changeDetector.markForCheck();
   }
 
   private showGroupDragPreview(event: DragEvent, draggedId: number): void {
@@ -1631,6 +2081,14 @@ export class App {
 
   protected onCellClick(event: MouseEvent, x: number, y: number): void {
     if (performance.now() - this.lastDropAt < 400) {
+      return;
+    }
+    if (this.chipDragJustFinished) {
+      this.chipDragJustFinished = false;
+      return;
+    }
+    if (this.pasteJustFinished) {
+      this.pasteJustFinished = false;
       return;
     }
     if (this.bandJustFinished) {
@@ -1825,12 +2283,16 @@ export class App {
 
   protected onTrayDrop(event: DragEvent): void {
     event.preventDefault();
-    const unitId = Number(event.dataTransfer?.getData('text/plain') ?? '');
+    this.dropHandled = true;
+    this.dropTargetCell = null;
+    const unitId = Number(event.dataTransfer?.getData('text/plain') ?? '') || this.draggingUnitId || 0;
     if (this.selectedMapFederations.length > 1 && this.selectedMapFederations.includes(unitId)) {
       this.returnSelectedToPool();
+      this.changeDetector.markForCheck();
       return;
     }
     this.returnToPool(unitId);
+    this.changeDetector.markForCheck();
   }
 
   protected onTrayDragOver(event: DragEvent): void {
@@ -2009,6 +2471,7 @@ export class App {
       if (generation === this.turnLoadGeneration) {
         this.loading = false;
         this.changeDetector.markForCheck();
+        this.queueLaptopRowFit();
       }
     }
   }
@@ -2272,22 +2735,22 @@ export class App {
     this.missingSimWarning = null;
     this.savePrompt = null;
     try {
-      const names = await this.excelExport.matchingFileNames(
+      const choices = await this.excelExport.matchingSimFiles(
         this.header,
         this.collectionFolder(),
       );
-      if (names.length === 0) {
+      if (choices.length === 0) {
         if (await this.recreateSetupWhenNoCountrySim()) {
           return;
         }
         this.missingSimWarning = this.preferredSimFileName([]);
         return;
       }
-      if (names.length === 1) {
-        await this.readSimFile(names[0]);
+      if (choices.length === 1) {
+        await this.readSimFile(choices[0].fileName);
         return;
       }
-      this.simFileChoices = names;
+      this.simFileChoices = choices;
     } catch (error) {
       this.exportError = error instanceof Error ? error.message : 'Unable to read this SIM sheet.';
     } finally {
@@ -2314,9 +2777,9 @@ export class App {
     if (!this.header || generation !== this.turnLoadGeneration) {
       return;
     }
-    let names: string[] = [];
+    let choices: SimFileChoice[] = [];
     try {
-      names = await this.excelExport.matchingFileNames(
+      choices = await this.excelExport.matchingSimFiles(
         this.header,
         this.collectionFolder(),
       );
@@ -2330,14 +2793,14 @@ export class App {
       return;
     }
     const hasDraft = this.storedDraftExists();
-    if (names.length === 1 && !hasDraft) {
-      await this.loadChosenSim(names[0]);
+    if (choices.length === 1) {
+      await this.loadChosenSim(choices[0].fileName);
       return;
     }
-    if (names.length === 0 && !hasDraft) {
+    if (choices.length === 0 && !hasDraft) {
       return;
     }
-    this.turnLoadChoice = { simFiles: names, hasDraft };
+    this.turnLoadChoice = { simFiles: choices, hasDraft };
   }
 
   private storedDraftExists(): boolean {
@@ -2376,6 +2839,19 @@ export class App {
       this.loadingSim = false;
       this.changeDetector.markForCheck();
     }
+  }
+
+  protected simFileTime(modifiedAt: number | null): string {
+    if (modifiedAt === null) {
+      return '';
+    }
+    return new Date(modifiedAt).toLocaleString(undefined, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   }
 
   protected async loadChosenSim(fileName: string): Promise<void> {
@@ -2693,6 +3169,9 @@ export class App {
   }
 
   protected chipDragEnabled(unit: FederationUnit): boolean {
+    if (this.shiftHeld && this.hasPasteSelection()) {
+      return false;
+    }
     return this.isOwnUnit(unit);
   }
 
@@ -2813,6 +3292,7 @@ export class App {
 
   protected toggleHelp(): void {
     this.help.toggle();
+    this.laptopRowFitLocked = false;
     this.changeDetector.markForCheck();
     requestAnimationFrame(() => this.changeDetector.markForCheck());
     this.queueLaptopRowFit();
@@ -2980,6 +3460,7 @@ export class App {
       this.chipLabelMode = 'shortName';
     }
     this.storeSheetPanelOpen();
+    this.laptopRowFitLocked = false;
     this.changeDetector.markForCheck();
     this.queueLaptopRowFit();
   }
@@ -3044,12 +3525,12 @@ export class App {
   }
 
   protected boardCellHeight(): number {
-    this.queueLaptopRowFit();
     return this.laptopRowHeight;
   }
 
   @HostListener('window:resize')
   protected onWindowResize(): void {
+    this.laptopRowFitLocked = false;
     this.layout.syncToWindow();
     this.changeDetector.markForCheck();
     requestAnimationFrame(() => this.changeDetector.markForCheck());
@@ -3062,8 +3543,11 @@ export class App {
     }
     this.laptopRowFitQueued = true;
     requestAnimationFrame(() => {
-      this.laptopRowFitQueued = false;
       this.fitLaptopRowHeight();
+      requestAnimationFrame(() => {
+        this.laptopRowFitQueued = false;
+        this.fitLaptopRowHeight();
+      });
     });
   }
 
@@ -3077,6 +3561,7 @@ export class App {
     if (!frame || !map || !shell) {
       return;
     }
+    this.watchMapFrame(frame);
     const frameBox = frame.getBoundingClientRect();
     if (frameBox.top < 8 && frameBox.height < 8) {
       return;
@@ -3087,19 +3572,48 @@ export class App {
     }
     const mapStyle = getComputedStyle(map);
     const shellStyle = getComputedStyle(shell);
-    const available =
+    const windowAvailable =
       window.innerHeight -
       frameBox.top -
       parseFloat(mapStyle.paddingBottom) -
       parseFloat(mapStyle.borderBottomWidth) -
       parseFloat(shellStyle.paddingBottom) -
       2;
-    const fitted = Math.floor(available / rows);
-    const next = Math.max(16, fitted);
+    const slot = frameBox.height > 40 ? frameBox.height - 2 : windowAvailable;
+    let next = Math.max(16, Math.floor(slot / rows));
+    const grid = document.querySelector('.map-grid') as HTMLElement | null;
+    if (grid && frameBox.height > 40) {
+      const gridH = grid.getBoundingClientRect().height;
+      const gap = frameBox.height - gridH;
+      if (gridH > frameBox.height + 0.5) {
+        next = Math.max(16, this.laptopRowHeight - Math.max(1, Math.ceil((gridH - frameBox.height) / rows)));
+        this.laptopRowFitLocked = true;
+      } else if (this.laptopRowFitLocked) {
+        next = this.laptopRowHeight;
+      } else if (2 + rows * (this.laptopRowHeight + 1) <= frameBox.height) {
+        next = this.laptopRowHeight + 1;
+      }
+    }
     if (next !== this.laptopRowHeight) {
       this.laptopRowHeight = next;
       this.changeDetector.markForCheck();
+      if (this.laptopRowFitPasses < 3) {
+        this.laptopRowFitPasses += 1;
+        this.queueLaptopRowFit();
+      }
+      return;
     }
+    this.laptopRowFitPasses = 0;
+  }
+
+  private watchMapFrame(frame: HTMLElement): void {
+    if (this.observedMapFrame === frame || typeof ResizeObserver === 'undefined') {
+      return;
+    }
+    this.mapFrameObserver?.disconnect();
+    this.observedMapFrame = frame;
+    this.mapFrameObserver = new ResizeObserver(() => this.queueLaptopRowFit());
+    this.mapFrameObserver.observe(frame);
   }
 
   protected helpView(): OrderHelpView | null {
@@ -3364,6 +3878,8 @@ export class App {
       return;
     }
     const preferred =
+      names.find((name) => /_RS(?:_\d+)?_saved_opponent_do_not_send\.xlsx$/i.test(name)) ??
+      names.find((name) => /_S(?:_\d+)?_saved_opponent_do_not_send\.xlsx$/i.test(name)) ??
       names.find((name) => /_RS(?:_\d+)?_Opp\.xlsx$/i.test(name)) ??
       names.find((name) => /_S(?:_\d+)?_Opp\.xlsx$/i.test(name)) ??
       names[0];
@@ -4043,9 +4559,8 @@ export class App {
   }
 
   private inSelectedCommanderInfluence(x: number, y: number): boolean {
-    const unitId = this.commanderUnitId();
     const comc = this.parsedTurn?.commanderComc ?? null;
-    const origin = unitId === null ? undefined : this.placements.get(unitId);
+    const origin = this.commanderShownCoordinate();
     if (!origin || comc === null || !this.selectedArmySide) {
       return false;
     }
@@ -4081,7 +4596,10 @@ export class App {
     return [
       this.deployBoxShadow(cell.x, cell.y),
       this.mapDeployBoxShadow(cell.x, cell.y),
+      this.pasteBoxShadow(cell.x, cell.y),
       this.mapSelectBoxShadow(cell.x, cell.y),
+      this.selectedGroupBoxShadow(cell.x, cell.y),
+      this.dragDestinationBoxShadow(cell.x, cell.y),
       this.zoomBoxShadow(cell.x, cell.y),
     ].filter(Boolean).join(', ');
   }
@@ -4102,6 +4620,7 @@ export class App {
   }
 
   protected toggleMapZoom(): void {
+    this.laptopRowFitLocked = false;
     if (this.mapZoomed) {
       this.clearZoom();
       this.statusMessage = 'Showing the whole battle field.';
@@ -4142,6 +4661,7 @@ export class App {
     };
     this.mapZoomed = true;
     this.clearZoomPick();
+    this.laptopRowFitLocked = false;
     this.statusMessage = 'Showing the zoomed area. Press Zoom to show the whole battle field.';
     this.changeDetector.markForCheck();
     this.queueLaptopRowFit();
@@ -4427,6 +4947,14 @@ export class App {
     return metrics ? `0 0 ${metrics.width} ${metrics.height}` : '0 0 0 0';
   }
 
+  protected rangeOverlayWidth(): number {
+    return this.rangeMetrics()?.width ?? 0;
+  }
+
+  protected rangeOverlayHeight(): number {
+    return this.rangeMetrics()?.height ?? 0;
+  }
+
   protected rangeLines(): Array<{ key: string; x: number; y: number; w: number; h: number; color: string }> {
     const metrics = this.rangeMetrics();
     const hover = this.hoveredFed;
@@ -4510,7 +5038,7 @@ export class App {
         squares.push({
           key: `${target.key}:${square.x},${square.y}`,
           x: metrics.axis + (square.x - metrics.minX) * metrics.cellW,
-          y: metrics.axis + (square.y - metrics.minY) * metrics.cellH,
+          y: metrics.axisY + (square.y - metrics.minY) * metrics.cellH,
           w: metrics.cellW,
           h: metrics.cellH,
         });
@@ -4602,6 +5130,7 @@ export class App {
     cellW: number;
     cellH: number;
     axis: number;
+    axisY: number;
     minX: number;
     maxX: number;
     minY: number;
@@ -4617,18 +5146,21 @@ export class App {
     }
     const cellW = this.boardCellWidth();
     const cellH = this.boardCellHeight();
-    const axis = 22;
+    const border = 1;
+    const axis = 22 + border;
+    const axisY = cellH + border;
     const maxY = rows[rows.length - 1]?.[0]?.y ?? minY;
     return {
       cellW,
       cellH,
       axis,
+      axisY,
       minX: columns[0],
       maxX: columns[columns.length - 1],
       minY,
       maxY,
-      width: axis + columns.length * cellW,
-      height: axis + rows.length * cellH,
+      width: axis + columns.length * cellW + border,
+      height: axisY + rows.length * cellH + border,
     };
   }
 
@@ -4657,7 +5189,7 @@ export class App {
 
   private rangeBox(
     target: { x: number; y: number; range: number; side: ArmySide },
-    metrics: { cellW: number; cellH: number; axis: number; minX: number; maxX: number; minY: number; maxY: number },
+    metrics: { cellW: number; cellH: number; axis: number; axisY: number; minX: number; maxX: number; minY: number; maxY: number },
   ): { x: number; y: number; w: number; h: number } | null {
     const bounds = facingRangeBounds(target, target.range, target.side, metrics.minX, metrics.maxX, metrics.minY, metrics.maxY);
     if (!bounds) {
@@ -4665,7 +5197,7 @@ export class App {
     }
     return {
       x: metrics.axis + (bounds.minX - metrics.minX) * metrics.cellW,
-      y: metrics.axis + (bounds.minY - metrics.minY) * metrics.cellH,
+      y: metrics.axisY + (bounds.minY - metrics.minY) * metrics.cellH,
       w: (bounds.maxX - bounds.minX + 1) * metrics.cellW,
       h: (bounds.maxY - bounds.minY + 1) * metrics.cellH,
     };
@@ -4681,7 +5213,7 @@ export class App {
 
   private rangeOutline(
     targets: Array<{ x: number; y: number; range: number; side: ArmySide }>,
-    metrics: { cellW: number; cellH: number; axis: number; minX: number; maxX: number; minY: number; maxY: number },
+    metrics: { cellW: number; cellH: number; axis: number; axisY: number; minX: number; maxX: number; minY: number; maxY: number },
   ): string {
     const covered = new Set<string>();
     for (const target of targets) {
@@ -4996,7 +5528,7 @@ export class App {
     }
     const commanderId = this.commanderUnitId();
     const comc = this.parsedTurn?.commanderComc ?? null;
-    const origin = commanderId === null ? undefined : this.placements.get(commanderId);
+    const origin = this.commanderShownCoordinate();
     const coord = this.displayedOwnCoordinate(unit);
     if (!origin || !coord || comc === null || !this.selectedArmySide || commanderId === unit.id) {
       return 0;
@@ -5970,9 +6502,16 @@ export class App {
   }
 
   protected orderIntentLine(): string {
+    const inspect = this.squareInspectLine();
+    if (inspect) {
+      return inspect;
+    }
+    if (this.statusMessage) {
+      return this.statusMessage;
+    }
     const unitId = this.highlightedFederationId;
     if (unitId === null) {
-      return this.squareInspectLine() ?? this.chipModeFullName();
+      return this.chipModeFullName();
     }
     const kind = this.highlightedFederationKind;
     const unit = this.federationUnit(unitId, kind);
@@ -6527,7 +7066,7 @@ export class App {
     return !!this.meleeReason(hover.unit, hover.kind, other, otherKind);
   }
 
-  protected destOverlay(): Array<{ key: string; x1: number; y1: number; x2: number; y2: number; fire: boolean; blocked: boolean }> {
+  protected destOverlay(): Array<{ key: string; x1: number; y1: number; x2: number; y2: number; fire: boolean; blocked: boolean; alt: boolean }> {
     const metrics = this.rangeMetrics();
     const id = this.highlightedFederationId;
     if (!this.showMovementPath || !metrics || id === null) {
@@ -6542,15 +7081,15 @@ export class App {
     }
     const point = (x: number, y: number) => ({
       x: metrics.axis + (x - metrics.minX) * metrics.cellW + metrics.cellW / 2,
-      y: metrics.axis + (y - metrics.minY) * metrics.cellH + metrics.cellH / 2,
+      y: metrics.axisY + (y - metrics.minY) * metrics.cellH + metrics.cellH / 2,
     });
-    const lines: Array<{ key: string; x1: number; y1: number; x2: number; y2: number; fire: boolean; blocked: boolean }> = [];
+    const lines: Array<{ key: string; x1: number; y1: number; x2: number; y2: number; fire: boolean; blocked: boolean; alt: boolean }> = [];
     const d1 = row.primary.destination1;
     const d2 = row.primary.destination2;
     const from = point(start.x, start.y);
     if (d1.x !== null && d1.y !== null) {
       const to = point(d1.x, d1.y);
-      lines.push({ key: 'd1', x1: from.x, y1: from.y, x2: to.x, y2: to.y, fire: row.primary.order === 32 && (d2.x === null || d2.y === null), blocked: false });
+      lines.push({ key: 'd1', x1: from.x, y1: from.y, x2: to.x, y2: to.y, fire: row.primary.order === 32 && (d2.x === null || d2.y === null), blocked: false, alt: false });
       if (d2.x !== null && d2.y !== null) {
         const shotFrom = row.primary.order === 32 ? point(d1.x, d1.y) : to;
         const shot = point(d2.x, d2.y);
@@ -6574,6 +7113,7 @@ export class App {
                 this.sightFriends(kind === 'own' ? 'enemy' : 'own'),
               )
             : false,
+          alt: false,
         });
       }
     } else if (row.primary.order === 32 && d2.x !== null && d2.y !== null) {
@@ -6586,7 +7126,44 @@ export class App {
         y2: shot.y,
         fire: true,
         blocked: shotBlocked(start.x, start.y, d2.x, d2.y, this.sightCells(), this.sightFriends(kind), this.sightFriends(kind === 'own' ? 'enemy' : 'own')),
+        alt: false,
       });
+    }
+    const ad1 = row.alternative.destination1;
+    const ad2 = row.alternative.destination2;
+    const xy =
+      (unit ? this.viewedCoordinate(unit, 'start', kind) : null) ??
+      (row.start.x !== null && row.start.y !== null ? { x: row.start.x, y: row.start.y } : start);
+    const altFrom =
+      d2.x !== null && d2.y !== null
+        ? { x: d2.x, y: d2.y }
+        : d1.x !== null && d1.y !== null
+          ? { x: d1.x, y: d1.y }
+          : xy;
+    const addAlt = (key: string, fromX: number, fromY: number, toX: number, toY: number) => {
+      if (fromX === toX && fromY === toY) {
+        return;
+      }
+      const fromPoint = point(fromX, fromY);
+      const toPoint = point(toX, toY);
+      lines.push({
+        key,
+        x1: fromPoint.x,
+        y1: fromPoint.y,
+        x2: toPoint.x,
+        y2: toPoint.y,
+        fire: false,
+        blocked: false,
+        alt: true,
+      });
+    };
+    if (ad1.x !== null && ad1.y !== null) {
+      addAlt('ad1', altFrom.x, altFrom.y, ad1.x, ad1.y);
+      if (ad2.x !== null && ad2.y !== null) {
+        addAlt('ad2', ad1.x, ad1.y, ad2.x, ad2.y);
+      }
+    } else if (ad2.x !== null && ad2.y !== null) {
+      addAlt('ad2', altFrom.x, altFrom.y, ad2.x, ad2.y);
     }
     return lines;
   }
@@ -7138,7 +7715,7 @@ export class App {
     this.mapSelectHover = null;
     this.selectFederation(unitId, 'own');
     this.armedFederationId = unitId;
-    this.statusMessage = `Federation ${unitId} selected.`;
+    this.statusMessage = '';
     this.changeDetector.markForCheck();
   }
 
@@ -7346,32 +7923,20 @@ export class App {
     mode: 'xy' | 'destination1' | 'destination2' | 'altDestination1' | 'altDestination2',
   ): void {
     this.markPlanEdited();
-    const cells = mode === 'xy' ? this.deploymentCells(start, end) : this.battlefieldCells(start, end);
     let placed = 0;
     const remaining: number[] = [];
-    const selected = new Set(units);
     if (mode === 'xy') {
-      for (const unitId of units) {
-        const cell = cells.find((candidate) => {
-          const occupant = this.ownByCoord.get(this.coordKey(candidate.x, candidate.y));
-          if (occupant && !selected.has(occupant.id)) {
-            return false;
-          }
-          return !this.fortressPlacementRejection(unitId, candidate.x, candidate.y)
-            && !this.terrainPlacementRejection(unitId, candidate.x, candidate.y);
-        });
-        if (!cell) {
-          remaining.push(unitId);
-          continue;
-        }
-        cells.splice(cells.indexOf(cell), 1);
-        this.placements.set(unitId, { x: cell.x, y: cell.y });
-        this.syncSetupCoordinate(unitId, { x: cell.x, y: cell.y });
-        this.chipPositionOverride.delete(unitId);
-        placed += 1;
+      const assignment = this.mapPasteAssignment(units, start, end);
+      placed = assignment.placed.length;
+      remaining.push(...assignment.remaining);
+      for (const move of assignment.placed) {
+        this.placements.set(move.id, { x: move.x, y: move.y });
+        this.syncSetupCoordinate(move.id, { x: move.x, y: move.y });
+        this.chipPositionOverride.delete(move.id);
       }
       this.rebuildOccupancyMaps();
     } else {
+      const cells = this.battlefieldCells(start, end);
       for (const unitId of units) {
         const cell = cells.shift();
         if (!cell) {
@@ -7397,13 +7962,61 @@ export class App {
       this.keepMapSelectionStart(remaining);
       this.selectFederation(remaining[0], 'own');
       this.armedFederationId = remaining[0];
-      this.statusMessage = `${remaining.length} fed selected, click the beginning of the area, then shift-click the other corner to deploy.`;
+      this.statusMessage = `${remaining.length} federations still selected.`;
       this.autoSaveDraft();
       return;
     }
     this.clearMapFederationSelection();
+    this.highlightedFederationId = null;
+    this.armedFederationId = null;
     this.autoSaveDraft();
     this.statusMessage = `Placed ${placed} federations.`;
+    this.changeDetector.markForCheck();
+  }
+
+  private mapPasteAssignment(
+    units: number[],
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+  ): { placed: Array<{ id: number; x: number; y: number }>; remaining: number[] } {
+    const box = this.deploymentCells(start, end);
+    for (let count = units.length; count >= 1; count -= 1) {
+      const moving = units.slice(0, count);
+      const remaining = units.slice(count);
+      const leftoverKeys = new Set(
+        remaining
+          .map((id) => this.placements.get(id))
+          .filter((coord): coord is Coordinate => !!coord)
+          .map((coord) => this.coordKey(coord.x, coord.y)),
+      );
+      const used = new Set<string>();
+      const placed: Array<{ id: number; x: number; y: number }> = [];
+      let failed = false;
+      for (const unitId of moving) {
+        const cell = box.find((candidate) => {
+          const key = this.coordKey(candidate.x, candidate.y);
+          if (used.has(key) || leftoverKeys.has(key) || this.enemyHasCoord(candidate.x, candidate.y)) {
+            return false;
+          }
+          const occupant = this.ownByCoord.get(key);
+          if (occupant && !moving.includes(occupant.id)) {
+            return false;
+          }
+          return !this.fortressPlacementRejection(unitId, candidate.x, candidate.y)
+            && !this.terrainPlacementRejection(unitId, candidate.x, candidate.y);
+        });
+        if (!cell) {
+          failed = true;
+          break;
+        }
+        used.add(this.coordKey(cell.x, cell.y));
+        placed.push({ id: unitId, x: cell.x, y: cell.y });
+      }
+      if (!failed) {
+        return { placed, remaining };
+      }
+    }
+    return { placed: [], remaining: [...units] };
   }
 
   private battlefieldCells(start: { x: number; y: number }, end: { x: number; y: number }): Array<{ x: number; y: number }> {
@@ -7541,6 +8154,51 @@ export class App {
     return this.areaBoxShadow(this.mapSelectAnchor, this.mapSelectHover, x, y);
   }
 
+  private pasteBoxShadow(x: number, y: number): string {
+    return this.areaBoxShadow(this.pasteBoxStart, this.pasteBoxHover ?? this.pasteBoxStart, x, y);
+  }
+
+  private selectedGroupBoxShadow(x: number, y: number): string {
+    const bounds = this.selectedGroupBounds();
+    if (!bounds || this.chipDragActive) {
+      return '';
+    }
+    return this.boundsBoxShadow(bounds, x, y, '#fff');
+  }
+
+  private dragDestinationBoxShadow(x: number, y: number): string {
+    const bounds = this.dragDestinationBounds();
+    if (!bounds) {
+      return '';
+    }
+    return this.boundsBoxShadow(bounds, x, y, '#ffe14a');
+  }
+
+  private boundsBoxShadow(
+    bounds: { minX: number; maxX: number; minY: number; maxY: number },
+    x: number,
+    y: number,
+    color: string,
+  ): string {
+    if (x < bounds.minX || x > bounds.maxX || y < bounds.minY || y > bounds.maxY) {
+      return '';
+    }
+    const shadows: string[] = [];
+    if (y === bounds.minY) {
+      shadows.push(`inset 0 3px 0 ${color}`);
+    }
+    if (y === bounds.maxY) {
+      shadows.push(`inset 0 -3px 0 ${color}`);
+    }
+    if (x === bounds.minX) {
+      shadows.push(`inset 3px 0 0 ${color}`);
+    }
+    if (x === bounds.maxX) {
+      shadows.push(`inset -3px 0 0 ${color}`);
+    }
+    return shadows.join(', ');
+  }
+
   private areaBoxShadow(
     anchor: { x: number; y: number } | null,
     end: { x: number; y: number } | null,
@@ -7651,6 +8309,21 @@ export class App {
       this.closeKeyboardSettings();
       return;
     }
+    if (event.key === 'F10' && event.type === 'keydown' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+        return;
+      }
+      event.preventDefault();
+      if (event.repeat) {
+        return;
+      }
+      this.settingsMenuOpen = false;
+      this.viewMenuOpen = false;
+      this.keyboardSettingsOpen = !this.keyboardSettingsOpen;
+      this.changeDetector.markForCheck();
+      return;
+    }
     if (event.key === 'Escape' && event.type === 'keydown' && this.saveNotice) {
       this.closeSaveNotice();
       return;
@@ -7696,6 +8369,23 @@ export class App {
       }
       event.preventDefault();
       void this.saveSimSheetAs();
+      return;
+    }
+    if (
+      event.type === 'keydown' &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === 's'
+    ) {
+      const target = event.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
+        return;
+      }
+      if (!this.canExport() || this.exporting) {
+        return;
+      }
+      event.preventDefault();
+      void this.downloadSimSheet();
       return;
     }
     if (
@@ -7790,6 +8480,12 @@ export class App {
       this.returnSelectedToPool();
       return;
     }
+    if (this.applyScreenKey(event)) {
+      return;
+    }
+    if (this.applyToggleKey(event)) {
+      return;
+    }
     if (event.key !== 'Shift') {
       return;
     }
@@ -7807,6 +8503,78 @@ export class App {
     if (this.mapSelectAnchor && !this.mapBandStart) {
       this.setMapSelectPreview(this.mapSelectPointer, event.type === 'keydown');
     }
+  }
+
+  private applyScreenKey(event: KeyboardEvent): boolean {
+    if (event.type !== 'keydown' || event.ctrlKey || event.metaKey || event.altKey) {
+      return false;
+    }
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+      return false;
+    }
+    const key = event.key;
+    const letter = key.length === 1 ? key.toLowerCase() : '';
+    const screenKey = letter === 'a' || letter === 'b' || key === 'F1' || key === 'F2' || key === 'F3' || key === 'F4' || key === 'F5';
+    if (!screenKey) {
+      return false;
+    }
+    if (event.repeat) {
+      event.preventDefault();
+      return true;
+    }
+    if (letter === 'a' || letter === 'b') {
+      if (!this.header) {
+        return false;
+      }
+      this.onArmySelected(letter === 'a' ? 'Army A' : 'Army B');
+    } else if (key === 'F1') {
+      this.toggleHelp();
+    } else if (key === 'F2') {
+      this.chooseSheetView('header');
+    } else if (key === 'F3') {
+      this.chooseSheetView('deploy');
+    } else if (key === 'F4') {
+      this.chooseSheetView('plan');
+    } else if (this.hasReplay()) {
+      void this.openReplay();
+    }
+    event.preventDefault();
+    this.changeDetector.markForCheck();
+    return true;
+  }
+
+  private applyToggleKey(event: KeyboardEvent): boolean {
+    const key = event.key.toLowerCase();
+    if (key !== 'h' && key !== 'c' && key !== 'r' && key !== 'e') {
+      return false;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
+      return false;
+    }
+    const target = event.target;
+    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
+      return false;
+    }
+    if (event.type !== 'keydown') {
+      return true;
+    }
+    if (event.repeat) {
+      event.preventDefault();
+      return true;
+    }
+    if (key === 'h') {
+      this.toggleFedsHidden();
+    } else if (key === 'c') {
+      this.toggleCmd();
+    } else if (key === 'r') {
+      this.toggleRange();
+    } else {
+      this.toggleErrors();
+    }
+    event.preventDefault();
+    this.changeDetector.markForCheck();
+    return true;
   }
 
   private setDeployPreview(pointer: { x: number; y: number } | null, shift: boolean): void {
@@ -7864,6 +8632,60 @@ export class App {
     }
   }
 
+  private hasPasteSelection(): boolean {
+    return !!(this.deployGroup?.length || this.selectedMapFederations.length);
+  }
+
+  private beginPasteBox(event: MouseEvent, x: number, y: number): boolean {
+    if (
+      !event.shiftKey ||
+      !this.hasPasteSelection() ||
+      this.zoomPicking ||
+      this.mapPaint ||
+      this.followPick ||
+      this.awaitingEntrenchment
+    ) {
+      return false;
+    }
+    event.preventDefault();
+    this.pasteBoxStart = { x, y };
+    this.pasteBoxHover = { x, y };
+    this.pasteBoxMoved = false;
+    this.changeDetector.markForCheck();
+    return true;
+  }
+
+  private onPasteBoxMove(x: number, y: number): void {
+    if (!this.pasteBoxStart || !this.onMap(x, y)) {
+      return;
+    }
+    if (x !== this.pasteBoxStart.x || y !== this.pasteBoxStart.y) {
+      this.pasteBoxMoved = true;
+    }
+    if (this.sameCell(this.pasteBoxHover, { x, y })) {
+      return;
+    }
+    this.pasteBoxHover = { x, y };
+    this.changeDetector.markForCheck();
+  }
+
+  private clearPasteBox(): void {
+    this.pasteBoxStart = null;
+    this.pasteBoxHover = null;
+    this.pasteBoxMoved = false;
+  }
+
+  private pasteSelectionIntoBox(start: { x: number; y: number }, end: { x: number; y: number }): void {
+    if (this.deployGroup?.length) {
+      this.placeDeployGroup(start, end);
+      return;
+    }
+    if (!this.selectedMapFederations.length) {
+      return;
+    }
+    this.placeMapFederationGroup(this.selectedMapFederations, start, end, this.activeMapMoveMode());
+  }
+
   private placeDeployGroup(start: { x: number; y: number }, end: { x: number; y: number }): void {
     const group = this.deployGroup;
     if (!group?.length) {
@@ -7889,6 +8711,7 @@ export class App {
       }
       if (
         this.ownByCoord.has(this.coordKey(cell.x, cell.y)) ||
+        this.enemyHasCoord(cell.x, cell.y) ||
         this.fortressPlacementRejection(group[0], cell.x, cell.y) ||
         this.terrainPlacementRejection(group[0], cell.x, cell.y)
       ) {
@@ -7899,7 +8722,7 @@ export class App {
         const reason = this.statusMessage || 'Could not place the next federation.';
         this.selectFederation(group[0], 'own');
         this.armedFederationId = group[0];
-        this.statusMessage = `${reason} ${group.length} fed selected, click the beginning of the area, then shift-click the other corner to deploy.`;
+        this.statusMessage = `${reason} ${group.length} federations still selected.`;
         return;
       }
       group.shift();
@@ -7914,8 +8737,8 @@ export class App {
     this.selectFederation(group[0], 'own');
     this.armedFederationId = group[0];
     this.statusMessage = placed
-      ? `${group.length} fed selected, click the beginning of the area, then shift-click the other corner to deploy.`
-      : `No empty squares in that area. ${group.length} fed selected, click the beginning of the area, then shift-click the other corner to deploy.`;
+      ? `${group.length} federations still selected.`
+      : `No empty squares in that area. ${group.length} federations still selected.`;
   }
 
   private deploymentCells(

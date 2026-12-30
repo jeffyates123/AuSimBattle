@@ -3,7 +3,9 @@
   --cell-h: 22px;
   --axis-w: 22px;
   display: block;
-  min-height: 100vh;
+  height: 100%;
+  min-height: 100%;
+  overflow: hidden;
   background: #10131a;
   color: #e8edf5;
   font-family: Arial, Helvetica, sans-serif;
@@ -866,9 +868,8 @@ input[type='date'] {
 
 .range-overlay {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  left: 0;
+  top: 0;
   pointer-events: none;
   z-index: 3;
 }
@@ -1855,8 +1856,50 @@ span.chip-mode-value {
   outline-offset: -3px;
 }
 
-.cell-chips .unit-card.group-dragging {
-  opacity: 0.35;
+.cell-chips .unit-card.group-dragging,
+.unit-card.dragging-source {
+  opacity: 0.28;
+}
+
+.cell.drop-target {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px #ffe14a;
+  z-index: 4;
+}
+
+.unit-drag-preview {
+  z-index: 30;
+  opacity: 1;
+  outline: 3px solid #fff;
+  box-shadow: 0 0 0 2px #111, 0 8px 18px rgba(0, 0, 0, 0.55);
+  transform: scale(1);
+}
+
+.pointer-drag-preview {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  outline: 3px solid #fff;
+  box-shadow: 0 0 0 2px #111, 0 8px 18px rgba(0, 0, 0, 0.55);
+}
+
+.pointer-drag-preview .group-drag-cell {
+  position: absolute;
+  display: grid;
+}
+
+.pointer-drag-preview .group-drag-cell.stacked {
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 1fr;
+}
+
+.pointer-drag-preview .unit-card {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  opacity: 1;
 }
 
 .unit-card.save-error,
@@ -1888,6 +1931,8 @@ span.chip-mode-value {
   left: -2000px;
   z-index: 20;
   pointer-events: none;
+  outline: 3px solid #fff;
+  box-shadow: 0 0 0 2px #111, 0 8px 18px rgba(0, 0, 0, 0.55);
 }
 
 .group-drag-preview .group-drag-cell {
@@ -1954,9 +1999,12 @@ span.chip-mode-value {
   color: #ff8b8b;
 }
 
-.status-line {
-  margin: 4px 0;
-  color: #d7e3f4;
+.load-row .order-intent {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .warning-backdrop {
@@ -2010,7 +2058,9 @@ span.chip-mode-value {
 }
 
 .keyboard-settings {
-  max-width: 520px;
+  max-width: 640px;
+  max-height: calc(100vh - 48px);
+  overflow: auto;
 }
 
 .keyboard-settings dl {
@@ -2034,6 +2084,22 @@ span.chip-mode-value {
   width: 100%;
   margin: 0 0 8px;
   text-align: left;
+}
+
+.sim-file-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.sim-choice-name {
+  overflow-wrap: anywhere;
+}
+
+.sim-choice-time {
+  white-space: nowrap;
+  color: #d7e6ff;
 }
 
 .muted {

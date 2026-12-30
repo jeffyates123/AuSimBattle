@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -58,6 +58,7 @@ function copyCollection() {
     mkdirSync(target, { recursive: true });
     const turns = [];
     const sheets = [];
+    const sheetModified = {};
     for (const name of readdirSync(source)) {
       if (name.startsWith('~$')) {
         continue;
@@ -71,9 +72,10 @@ function copyCollection() {
         copyFileSync(join(source, name), join(target, name));
         copyFileSync(join(source, name), join(destination, name));
         sheets.push(name);
+        sheetModified[name] = statSync(join(source, name)).mtimeMs;
       }
     }
-    folders[folder] = { turns, sheets };
+    folders[folder] = { turns, sheets, sheetModified };
   }
   writeFileSync(join(collectionPublic, 'index.json'), JSON.stringify({ folders }, null, 2));
 }

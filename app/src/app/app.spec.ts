@@ -582,21 +582,15 @@ describe('App', () => {
     expect(app.chipText(second)).toBe('0');
   });
 
-  it('paints the next battalion group onto later federations', async () => {
+  it('keeps battalion group read-only', async () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
       onTurnFileSelected(event: Event): Promise<void>;
       selectChipMode(mode: 'battalionGroup'): void;
       onPaletteUnitClick(event: MouseEvent, unitId: number): void;
-      confirmValueEntry(event: Event): void;
-      keepEnteredValue(): void;
-      paintNextIncrement(): void;
-      paintNextIncrementToAll(): void;
-      paintNextIncrementToSameType(): void;
       chipText(unit: { id: number }): string;
       selectedArmy: { units: Array<{ id: number; troopCode: string }> } | null;
       valueEntry: { draft: string } | null;
-      valueAction: { unitId: number; mode: string; value: number } | null;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([body], '124D0113.txt', { type: 'text/plain' });
@@ -605,52 +599,8 @@ describe('App', () => {
     const click = new MouseEvent('click');
     const text = (id: number) => app.chipText(app.selectedArmy!.units.find((unit) => unit.id === id)!);
     app.onPaletteUnitClick(click, 1);
-    app.valueEntry!.draft = '4';
-    app.confirmValueEntry(new Event('submit'));
-    app.keepEnteredValue();
-    app.onPaletteUnitClick(click, 1);
-    expect(app.valueAction).toEqual({ unitId: 1, mode: 'battalionGroup', value: 4 });
-    app.paintNextIncrement();
-    app.onPaletteUnitClick(click, 2);
-    app.onPaletteUnitClick(click, 3);
-    expect(text(2)).toBe('5');
-    expect(text(3)).toBe('6');
-
-    app.onPaletteUnitClick(click, 1);
-    app.paintNextIncrementToSameType();
-    const troopCode = app.selectedArmy!.units.find((unit) => unit.id === 1)!.troopCode;
-    const sameType = app.selectedArmy!.units
-      .filter((unit) => unit.troopCode === troopCode)
-      .sort((left, right) => left.id - right.id);
-    let nextGroup = 4;
-    const sameTypeValues = new Map<number, string>([[1, '4']]);
-    for (const unit of sameType.filter((unit) => unit.id > 1)) {
-      nextGroup += 1;
-      sameTypeValues.set(unit.id, String(nextGroup));
-    }
-    for (const unit of sameType.filter((unit) => unit.id < 1)) {
-      nextGroup += 1;
-      sameTypeValues.set(unit.id, String(nextGroup));
-    }
-    for (const [id, value] of sameTypeValues) {
-      expect(text(id)).toBe(value);
-    }
-
-    app.onPaletteUnitClick(click, 1);
-    app.paintNextIncrementToAll();
-    const ordered = [...app.selectedArmy!.units].sort((left, right) => left.id - right.id);
-    let nextAll = 4;
-    const allValues = new Map<number, string>([[1, '4']]);
-    for (const unit of [...ordered.filter((unit) => unit.id > 1), ...ordered.filter((unit) => unit.id < 1)]) {
-      nextAll += 1;
-      if (nextAll > 99) {
-        break;
-      }
-      allValues.set(unit.id, String(nextAll));
-    }
-    for (const [id, value] of allValues) {
-      expect(text(id)).toBe(value);
-    }
+    expect(app.valueEntry).toBeNull();
+    expect(text(1)).toBe('');
   });
 
   it('assigns the next federation number on first placement and clears it when removed', async () => {
@@ -702,7 +652,7 @@ describe('App', () => {
     app.onPaletteUnitClick(click, 4);
     app.onCellClick(click, zone.minX, zone.minY);
     app.selectChipMode('fedNo');
-    expect(text(4)).toBe('1');
+    expect(text(4)).toBe('3');
     expect(app.federationOrders.get(4)?.battalionGroup).toBe(4);
   });
 
@@ -2938,6 +2888,7 @@ describe('App', () => {
       'Height numbers Off',
       'Movement path Off',
       'Clear All',
+      'Optimise Fed No',
       'Keyboard settings',
     ]);
     const hints = [...menu.querySelectorAll('.settings-hint')].map((hint) => hint.textContent?.trim());
@@ -2950,6 +2901,40 @@ describe('App', () => {
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Escape' }));
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.settings-menu')).toBeTruthy();
+  });
+
+  it('shows Fed No optimise preview metrics in the optimise dialog', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    const click = new MouseEvent('click');
+    app.onPaletteUnitClick(click, 9);
+    app.onCellClick(click, 11, 1);
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const optimiseButton = [...fixture.nativeElement.querySelectorAll('.settings-menu button')].find((button) =>
+      (button as HTMLButtonElement).textContent?.includes('Optimise Fed No'),
+    ) as HTMLButtonElement;
+    expect(optimiseButton.disabled).toBe(false);
+    optimiseButton.click();
+    fixture.detectChanges();
+
+    const dialog = fixture.nativeElement.querySelector('[aria-label="Optimise Fed No"]') as HTMLElement | null;
+    expect(dialog).toBeTruthy();
+    expect(dialog?.textContent).toContain('Issues now:');
+    expect(dialog?.textContent).toContain('Issues after:');
+    expect(dialog?.textContent).toContain('Duplicates now:');
+    expect(dialog?.textContent).toContain('Duplicates after:');
   });
 
   it('starts with height numbers off and toggles them from Settings', async () => {

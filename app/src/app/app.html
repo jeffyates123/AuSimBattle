@@ -263,6 +263,41 @@
       </div>
     </div>
   }
+  @if (optimizeFedNoOpen) {
+    <div class="warning-backdrop">
+      <div class="warning-dialog" role="dialog" aria-label="Optimise Fed No">
+        <p>Optimise Fed No</p>
+        @if (optimizeFedNoPreview(); as preview) {
+          <div class="optimize-fedno-preview" role="status" aria-label="Optimise Fed No preview">
+            <span>Feds: {{ preview.federationCount }}</span>
+            <span>Renumbered: {{ preview.changedCount }}</span>
+            <span>Issues now: {{ preview.issuesBefore }}</span>
+            <span>Issues after: {{ preview.issuesAfter }}</span>
+            <span>Duplicates now: {{ preview.duplicatesBefore ? 'Yes' : 'No' }}</span>
+            <span>Duplicates after: {{ preview.duplicatesAfter ? 'Yes' : 'No' }}</span>
+          </div>
+        }
+        <div class="optimize-fedno-list">
+          @for (choice of optimizeFedNoChoices; track choice.value) {
+            <label class="optimize-fedno-choice">
+              <input
+                type="radio"
+                name="optimizeFedNoScheme"
+                [value]="choice.value"
+                [ngModel]="optimizeFedNoScheme"
+                (ngModelChange)="optimizeFedNoScheme = $event"
+              />
+              <span><strong>{{ choice.label }}</strong> — {{ choice.detail }}</span>
+            </label>
+          }
+        </div>
+        <div class="warning-actions">
+          <button type="button" [disabled]="!canOptimizeFedNo()" (click)="applyOptimizeFedNo()">Apply</button>
+          <button type="button" (click)="closeOptimizeFedNo()">Cancel</button>
+        </div>
+      </div>
+    </div>
+  }
   <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
   <input #simFile id="simFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" (change)="onSimFileSelected($event)" hidden />
 
@@ -388,6 +423,7 @@
                   }
                   @if (selectedArmy && parsedTurn?.armies.length) {
                     <button type="button" class="session-action" role="menuitem" (click)="runSettingsAction('clear')">Clear All</button>
+                    <button type="button" class="session-action" role="menuitem" [disabled]="!canOptimizeFedNo()" (click)="runSettingsAction('optimizeFedNo')">Optimise Fed No</button>
                   }
                   <button type="button" class="session-action" role="menuitem" title="Show what the keys do. F10 opens this list." (click)="runSettingsAction('keyboard')">Keyboard settings</button>
                   <p class="settings-hint">Version {{ appVersion }}</p>
@@ -532,7 +568,7 @@
                 [title]="mode.label"
                 (click)="selectChipMode(mode.value)"
               >{{ mode.short }}</button>
-              @if (mode.value === 'fedNo' || isArmyChipMode(mode.value)) {
+              @if (isArmyChipMode(mode.value)) {
                 <span
                   class="chip-mode-value"
                   [class.readonly]="isArmyChipMode(mode.value)"
@@ -541,6 +577,7 @@
               } @else {
                 <input
                   class="chip-mode-value"
+                  [class.save-error-field]="mode.value === 'fedNo' && selectedFedNoHasSaveError()"
                   size="4"
                   [value]="selectedModeValue(mode.value)"
                   [disabled]="!selectedModeEditable(mode.value)"

@@ -981,6 +981,38 @@ span.chip-mode-value {
   font-weight: 700;
 }
 
+.chip-mode-value.save-error-field {
+  border-color: #ff5f5f;
+  box-shadow: 0 0 0 1px rgba(255, 95, 95, 0.45);
+}
+
+.optimize-fedno-list {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.optimize-fedno-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid #3f5678;
+  border-radius: 4px;
+  background: #0f1a28;
+  color: #d7e6ff;
+  font-size: 12px;
+}
+
+.optimize-fedno-choice {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 8px;
+  align-items: start;
+  text-align: left;
+}
+
 .chip-mode.coord-current {
   border-radius: 6px;
   background: rgba(215, 230, 255, 0.12);

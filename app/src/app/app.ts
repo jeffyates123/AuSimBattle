@@ -34,6 +34,13 @@ import { meleeBlockReason, orthogonalAdjacent } from './services/hand-to-hand';
 import { pioneerWorkProblem } from './services/pioneer-work';
 import { planWarningItems } from './services/plan-warnings';
 import {
+  computeFedNoOrder,
+  fedNoProblems,
+  hasDuplicateFedNos,
+  type FedNoScheme,
+  type FedNumberingUnit,
+} from './services/fed-numbering';
+import {
   labelStrategicPoints,
   sequenceForOrder,
   sequenceIndexes,
@@ -79,7 +86,7 @@ type ChipLabelMode =
 
 type ArmyChipMode = 'shortName' | 'experience' | 'men' | 'headcount';
 
-type EditableChipMode = Exclude<ChipLabelMode, ArmyChipMode | 'fedNo'>;
+type EditableChipMode = Exclude<ChipLabelMode, ArmyChipMode>;
 
 type ArmyPlanState = {
   placements: Map<number, Coordinate>;
@@ -106,6 +113,15 @@ type OrderClipboard = {
   altOrder: number | null;
   altAdditionalOrder: number | null;
   altFormation: number | null;
+};
+
+type FedNoOptimizePreview = {
+  federationCount: number;
+  changedCount: number;
+  issuesBefore: number;
+  issuesAfter: number;
+  duplicatesBefore: boolean;
+  duplicatesAfter: boolean;
 };
 
 @Component({
@@ -169,6 +185,25 @@ export class App implements AfterViewInit {
   protected readonly appVersion = APP_VERSION;
   protected viewMenuOpen = false;
   protected keyboardSettingsOpen = false;
+  protected optimizeFedNoOpen = false;
+  protected optimizeFedNoScheme: FedNoScheme = 'clearTheWay';
+  protected readonly optimizeFedNoChoices: Array<{ value: FedNoScheme; label: string; detail: string }> = [
+    {
+      value: 'frontToBack',
+      label: 'Front to back',
+      detail: 'Facing the enemy, then left to right.',
+    },
+    {
+      value: 'clearTheWay',
+      label: 'Clear the way',
+      detail: 'Vacate-before-occupy for projected movement over rounds 1 to 10.',
+    },
+    {
+      value: 'clearTheWayDetachments',
+      label: 'Clear the way, detachments together',
+      detail: 'Clear the way plus consecutive numbers for follow groups.',
+    },
+  ];
   protected showHeightNumbers = false;
   protected showMovementPath = false;
   protected readonly keyboardSettings = [
@@ -974,7 +1009,7 @@ export class App implements AfterViewInit {
   private isClearableChipMode(
     mode: (typeof this.chipDisplayModes)[number]['value'],
   ): mode is 'xy' | EditableChipMode {
-    return mode === 'xy' || (!this.isArmyChipMode(mode) && mode !== 'fedNo');
+    return mode === 'xy' || (!this.isArmyChipMode(mode) && mode !== 'fedNo' && mode !== 'battalionGroup');
   }
 
   private clearChipModeOnFederation(id: number, mode: 'xy' | EditableChipMode, save = true): void {
@@ -1165,17 +1200,46 @@ export class App implements AfterViewInit {
   }
 
   protected selectedModeEditable(mode: (typeof this.chipDisplayModes)[number]['value']): boolean {
-    return this.highlightedFederationKind === 'own' && this.highlightedFederationId !== null && !this.isArmyChipMode(mode) && mode !== 'fedNo';
+    return (
+      this.highlightedFederationKind === 'own' &&
+      this.highlightedFederationId !== null &&
+      !this.isArmyChipMode(mode) &&
+      mode !== 'battalionGroup'
+    );
   }
 
   protected commitSelectedModeValue(mode: (typeof this.chipDisplayModes)[number]['value'], event: Event): void {
     const input = event.target as HTMLInputElement;
     const id = this.highlightedFederationId;
-    if (id === null || this.highlightedFederationKind !== 'own' || this.isArmyChipMode(mode) || mode === 'fedNo') {
+    if (id === null || this.highlightedFederationKind !== 'own' || this.isArmyChipMode(mode) || mode === 'battalionGroup') {
       input.value = this.selectedModeValue(mode);
       return;
     }
     const text = input.value.trim();
+    if (mode === 'fedNo') {
+      if (!text) {
+        this.writeFedNo(id, null);
+        this.statusMessage = `Cleared Fed No on federation ${id}.`;
+        return;
+      }
+      if (!/^\d+$/.test(text)) {
+        this.statusMessage = 'Enter a whole Fed No.';
+        input.value = this.selectedModeValue(mode);
+        this.changeDetector.markForCheck();
+        return;
+      }
+      const parsedFedNo = Number(text);
+      if (!this.fedNoValueAllowed(parsedFedNo)) {
+        this.statusMessage = this.fedNoInvalidMessage();
+        input.value = this.selectedModeValue(mode);
+        this.changeDetector.markForCheck();
+        return;
+      }
+      this.writeFedNo(id, parsedFedNo);
+      input.value = String(parsedFedNo);
+      this.statusMessage = `Saved Fed No ${parsedFedNo} on federation ${id}.`;
+      return;
+    }
     if (mode === 'xy' || mode === 'destination1' || mode === 'destination2' || mode === 'altDestination1' || mode === 'altDestination2') {
       if (!text) {
         this.writeCoordinate(id, mode, null);
@@ -2557,7 +2621,13 @@ export class App implements AfterViewInit {
         altFormation: row?.alternative.formation ?? null,
       }];
     }));
-    return [...troopProblems, ...this.commanderSaveProblems(), ...this.sheetSaveProblems(), ...this.planSaveProblems()];
+    return [
+      ...troopProblems,
+      ...this.commanderSaveProblems(),
+      ...this.fedNoSaveProblems(),
+      ...this.sheetSaveProblems(),
+      ...this.planSaveProblems(),
+    ];
   }
 
   private planSaveProblems(): string[] {
@@ -2638,6 +2708,15 @@ export class App implements AfterViewInit {
       });
     });
     return simSheetSaveProblems(rows, this.header.army === 'Army B' ? 'Army B' : 'Army A');
+  }
+
+  private fedNoSaveProblems(): string[] {
+    return this.fedNoSaveProblemItems().map((item) => item.message);
+  }
+
+  private fedNoSaveProblemItems(): Array<{ unitId: number; message: string }> {
+    const max = Math.min(110, this.getPlacementLimit() ?? 110);
+    return fedNoProblems([...this.placements.keys()], this.sheetFedNo, max);
   }
 
   private sheetCellText(value: number | null | undefined): string {
@@ -3324,7 +3403,7 @@ export class App implements AfterViewInit {
     return this.sheetView === 'deploy' ? 'Deploy' : 'Header';
   }
 
-  protected runSettingsAction(action: 'save' | 'saveAs' | 'loadSim' | 'loadTurn' | 'sheet' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'keyboard'): void {
+  protected runSettingsAction(action: 'save' | 'saveAs' | 'loadSim' | 'loadTurn' | 'sheet' | 'replay' | 'clear' | 'armyA' | 'armyB' | 'keyboard' | 'optimizeFedNo'): void {
     this.settingsMenuOpen = false;
     if (action === 'save') {
       void this.downloadSimSheet();
@@ -3347,6 +3426,8 @@ export class App implements AfterViewInit {
       this.openReplay();
     } else if (action === 'keyboard') {
       this.keyboardSettingsOpen = true;
+    } else if (action === 'optimizeFedNo') {
+      this.optimizeFedNoOpen = true;
     } else {
       this.askClearAll();
     }
@@ -3355,6 +3436,92 @@ export class App implements AfterViewInit {
 
   protected closeKeyboardSettings(): void {
     this.keyboardSettingsOpen = false;
+    this.changeDetector.markForCheck();
+  }
+
+  protected closeOptimizeFedNo(): void {
+    this.optimizeFedNoOpen = false;
+    this.changeDetector.markForCheck();
+  }
+
+  protected canOptimizeFedNo(): boolean {
+    return !!this.selectedArmySide && this.placements.size > 0;
+  }
+
+  protected optimizeFedNoPreview(): FedNoOptimizePreview | null {
+    if (!this.selectedArmySide) {
+      return null;
+    }
+    const units = this.fedNumberingUnits();
+    if (!units.length) {
+      return null;
+    }
+    const order = computeFedNoOrder(units, this.selectedArmySide, this.optimizeFedNoScheme);
+    const placedIds = units.map((unit) => unit.unitId);
+    const limit = Math.min(110, this.getPlacementLimit() ?? 110);
+    const currentByUnit = new Map<number, number>();
+    const nextByUnit = new Map<number, number>();
+    for (const unit of units) {
+      const current = this.sheetFedNo.get(unit.unitId);
+      if (current !== undefined) {
+        currentByUnit.set(unit.unitId, current);
+      }
+    }
+    order.forEach((unitId, index) => {
+      nextByUnit.set(unitId, index + 1);
+    });
+    let changedCount = 0;
+    for (const unitId of placedIds) {
+      if ((currentByUnit.get(unitId) ?? null) !== (nextByUnit.get(unitId) ?? null)) {
+        changedCount += 1;
+      }
+    }
+    return {
+      federationCount: units.length,
+      changedCount,
+      issuesBefore: fedNoProblems(placedIds, currentByUnit, limit).length,
+      issuesAfter: fedNoProblems(placedIds, nextByUnit, limit).length,
+      duplicatesBefore: hasDuplicateFedNos(placedIds, currentByUnit),
+      duplicatesAfter: hasDuplicateFedNos(placedIds, nextByUnit),
+    };
+  }
+
+  protected applyOptimizeFedNo(): void {
+    if (!this.selectedArmySide || !this.selectedArmy) {
+      this.optimizeFedNoOpen = false;
+      this.changeDetector.markForCheck();
+      return;
+    }
+    const units = this.fedNumberingUnits();
+    if (!units.length) {
+      this.optimizeFedNoOpen = false;
+      this.changeDetector.markForCheck();
+      return;
+    }
+    const order = computeFedNoOrder(units, this.selectedArmySide, this.optimizeFedNoScheme);
+    this.beginUndo();
+    this.markPlanEdited();
+    const previousByUnit = new Map(this.sheetFedNo);
+    this.sheetFedNo.clear();
+    order.forEach((unitId, index) => {
+      this.sheetFedNo.set(unitId, index + 1);
+      this.ensureOrderRow(unitId).battalionGroup = unitId;
+    });
+    const fedNoMap = new Map<number, number>();
+    for (const [unitId, oldFedNo] of previousByUnit) {
+      const nextFedNo = this.sheetFedNo.get(unitId);
+      if (nextFedNo !== undefined && oldFedNo !== nextFedNo) {
+        fedNoMap.set(oldFedNo, nextFedNo);
+      }
+    }
+    if (fedNoMap.size && !hasDuplicateFedNos([...this.placements.keys()], this.sheetFedNo)) {
+      this.rewriteFedNoReferences(fedNoMap);
+    }
+    this.optimizeFedNoOpen = false;
+    this.autoSaveDraft();
+    this.endUndo();
+    const label = this.optimizeFedNoChoices.find((choice) => choice.value === this.optimizeFedNoScheme)?.label ?? 'Optimise Fed No';
+    this.statusMessage = `Renumbered ${order.length} federations: ${label}.`;
     this.changeDetector.markForCheck();
   }
 
@@ -3421,7 +3588,8 @@ export class App implements AfterViewInit {
       this.simFileChoices ||
       this.warningMessage ||
       this.entrenchmentWarning ||
-      this.keyboardSettingsOpen
+      this.keyboardSettingsOpen ||
+      this.optimizeFedNoOpen
     );
   }
 
@@ -4706,6 +4874,13 @@ export class App implements AfterViewInit {
     return this.errorsOn && kind === 'own' && this.unitSaveErrors(unitId).length > 0;
   }
 
+  protected selectedFedNoHasSaveError(): boolean {
+    if (!this.errorsOn || this.highlightedFederationKind !== 'own' || this.highlightedFederationId === null) {
+      return false;
+    }
+    return this.fedNoSaveProblemItems().some((item) => item.unitId === this.highlightedFederationId);
+  }
+
   protected tipVisible(): boolean {
     if (!this.hoveredFed) {
       return false;
@@ -4766,6 +4941,9 @@ export class App implements AfterViewInit {
       }
     } else if (this.commanderUnitId() === null) {
       add(this.unitIdForSheetFedNo(commanderFed), `Commander federation ${commanderFed} is not deployed.`);
+    }
+    for (const item of this.fedNoSaveProblemItems()) {
+      add(item.unitId, item.message);
     }
     for (const item of this.planSaveProblemItems()) {
       add(item.unitId, item.message);
@@ -5334,6 +5512,25 @@ export class App implements AfterViewInit {
       return 'light-cavalry';
     }
     return family;
+  }
+
+  private fedNumberingUnits(): FedNumberingUnit[] {
+    const armyName = this.selectedArmy?.name ?? null;
+    const units = this.selectedArmy?.units ?? [];
+    return units
+      .filter((unit) => this.placements.has(unit.id))
+      .map((unit) => {
+        const coord = this.placements.get(unit.id)!;
+        const rule = this.rules.getBattalionRuleByShortName(armyName, unit.troopCode);
+        const speed = Math.max(2, rule?.simMovement ?? 6);
+        return {
+          unitId: unit.id,
+          start: { x: coord.x, y: coord.y },
+          currentFedNo: this.sheetFedNo.get(unit.id) ?? unit.id,
+          speed,
+          orderRow: this.orderRowFor(unit.id) ?? null,
+        };
+      });
   }
 
   protected chipArmyName(kind: 'own' | 'enemy'): string | null {
@@ -6753,14 +6950,12 @@ export class App implements AfterViewInit {
   }
 
   private editableChipMode(): EditableChipMode | null {
-    if (this.chipDisplayMode === 'battalionGroup') {
-      return 'battalionGroup';
-    }
     return this.settingChipMode(this.chipDisplayMode);
   }
 
   private settingChipMode(mode: (typeof this.chipDisplayModes)[number]['value']): EditableChipMode | null {
     switch (mode) {
+      case 'fedNo':
       case 'startAttack':
       case 'order':
       case 'additionalOrder':
@@ -6776,6 +6971,9 @@ export class App implements AfterViewInit {
   }
 
   private fieldValue(unitId: number, mode: EditableChipMode): number | null {
+    if (mode === 'fedNo') {
+      return this.sheetFedNo.get(unitId) ?? null;
+    }
     const orderRow = this.orderRowFor(unitId);
     if (!orderRow) {
       return null;
@@ -6803,6 +7001,10 @@ export class App implements AfterViewInit {
   }
 
   private writeField(unitId: number, mode: EditableChipMode, value: number | null, save = true): void {
+    if (mode === 'fedNo') {
+      this.writeFedNo(unitId, value, save);
+      return;
+    }
     this.beginUndo();
     this.markPlanEdited();
     const orderRow = this.ensureOrderRow(unitId);
@@ -6891,6 +7093,8 @@ export class App implements AfterViewInit {
     switch (mode) {
       case 'battalionGroup':
         return value >= 0 && value <= 110;
+      case 'fedNo':
+        return this.fedNoValueAllowed(value);
       case 'startAttack':
         return value >= 0 && value <= 25;
       case 'order':
@@ -6943,7 +7147,9 @@ export class App implements AfterViewInit {
   private fieldHint(mode: EditableChipMode): string {
     switch (mode) {
       case 'battalionGroup':
-        return 'Enter a battalion group from 0 to 110.';
+        return 'Battalion Group is fixed from setup and cannot be edited.';
+      case 'fedNo':
+        return `Enter a Fed No from 1 to ${Math.min(110, this.getPlacementLimit() ?? 110)}.`;
       case 'startAttack':
         return 'Enter a start-attack round from 0 to 25.';
       case 'order':
@@ -6963,7 +7169,9 @@ export class App implements AfterViewInit {
   private fieldInvalidMessage(mode: EditableChipMode): string {
     switch (mode) {
       case 'battalionGroup':
-        return 'Enter a whole number from 0 to 110.';
+        return 'Battalion Group is fixed from setup and cannot be edited.';
+      case 'fedNo':
+        return this.fedNoInvalidMessage();
       case 'startAttack':
         return 'Enter a whole number from 0 to 25.';
       case 'order':
@@ -7460,6 +7668,35 @@ export class App implements AfterViewInit {
     return fedNo ? String(fedNo) : '';
   }
 
+  private fedNoValueAllowed(value: number): boolean {
+    const limit = Math.min(110, this.getPlacementLimit() ?? 110);
+    return Number.isInteger(value) && value >= 1 && value <= limit;
+  }
+
+  private fedNoInvalidMessage(): string {
+    const limit = Math.min(110, this.getPlacementLimit() ?? 110);
+    return `Fed No must be a whole number from 1 to ${limit}.`;
+  }
+
+  private nextDeploymentFedNo(): number | null {
+    const limit = Math.min(110, this.getPlacementLimit() ?? 110);
+    if (limit < 1) {
+      return null;
+    }
+    const used = new Set(this.sheetFedNo.values());
+    const highest = Math.max(0, ...used);
+    const next = highest + 1;
+    if (next <= limit && !used.has(next)) {
+      return next;
+    }
+    for (let candidate = 1; candidate <= limit; candidate += 1) {
+      if (!used.has(candidate)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
   private nextSheetFedNo(): number | null {
     const used = new Set(this.sheetFedNo.values());
     const limit = Math.min(110, this.getPlacementLimit() ?? 110);
@@ -7476,13 +7713,53 @@ export class App implements AfterViewInit {
     if (existing) {
       return existing;
     }
-    const fedNo = this.nextSheetFedNo();
+    const fedNo = this.nextDeploymentFedNo();
     if (fedNo === null) {
       return null;
     }
     this.sheetFedNo.set(unitId, fedNo);
     this.ensureOrderRow(unitId).battalionGroup = unitId;
     return fedNo;
+  }
+
+  private writeFedNo(unitId: number, value: number | null, save = true): void {
+    this.beginUndo();
+    this.markPlanEdited();
+    const previous = this.sheetFedNo.get(unitId) ?? null;
+    if (value === null) {
+      this.sheetFedNo.delete(unitId);
+    } else {
+      this.sheetFedNo.set(unitId, value);
+      this.ensureOrderRow(unitId).battalionGroup = unitId;
+    }
+    if (previous !== null && value !== null && previous !== value && !hasDuplicateFedNos([...this.placements.keys()], this.sheetFedNo)) {
+      this.rewriteFedNoReferences(new Map([[previous, value]]));
+    }
+    if (save) {
+      this.autoSaveDraft();
+    }
+    this.changeDetector.markForCheck();
+    this.endUndo();
+  }
+
+  private rewriteFedNoReferences(fedNoMap: Map<number, number>): void {
+    if (!fedNoMap.size) {
+      return;
+    }
+    for (const orderRow of this.federationOrders.values()) {
+      const primaryOrder = orderRow.primary.order ?? null;
+      if (this.isFollowOrder(primaryOrder) && orderRow.primary.additionalOrder !== null) {
+        orderRow.primary.additionalOrder = fedNoMap.get(orderRow.primary.additionalOrder) ?? orderRow.primary.additionalOrder;
+      }
+      const altOrder = orderRow.alternative.order ?? null;
+      if (this.isFollowOrder(altOrder) && orderRow.alternative.additionalOrder !== null) {
+        orderRow.alternative.additionalOrder = fedNoMap.get(orderRow.alternative.additionalOrder) ?? orderRow.alternative.additionalOrder;
+      }
+    }
+    const generalFederation = this.header?.generalFederation;
+    if (generalFederation !== null && generalFederation !== undefined && this.header) {
+      this.header.generalFederation = fedNoMap.get(generalFederation) ?? generalFederation;
+    }
   }
 
   private assignPlanSheetNumbers(plan: ArmyPlanState, side: ArmySide): void {
@@ -8309,6 +8586,10 @@ export class App implements AfterViewInit {
       this.closeKeyboardSettings();
       return;
     }
+    if (event.key === 'Escape' && event.type === 'keydown' && this.optimizeFedNoOpen) {
+      this.closeOptimizeFedNo();
+      return;
+    }
     if (event.key === 'F10' && event.type === 'keydown' && !event.ctrlKey && !event.metaKey && !event.altKey) {
       const target = event.target;
       if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
@@ -8320,6 +8601,7 @@ export class App implements AfterViewInit {
       }
       this.settingsMenuOpen = false;
       this.viewMenuOpen = false;
+      this.optimizeFedNoOpen = false;
       this.keyboardSettingsOpen = !this.keyboardSettingsOpen;
       this.changeDetector.markForCheck();
       return;

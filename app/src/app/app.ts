@@ -23,7 +23,7 @@ import { TurnParserService } from './services/turn-parser.service';
 import { isPdfTurn, readTurnFile, saveTurnTextFile } from './services/pdf-turn';
 import { collectionFolderName, collectionSimFileName, expectedResultsCode, expectedSetupCode, opponentSimFileName, turnArchiveName, turnDisplayLabel, turnFileKinds, turnShortCode, turnShortCodeFromName } from './services/turn-archive-name';
 import { simSheetSaveProblemItems, simSheetSaveProblems, type SimSheetValidationRow } from './services/sim-sheet-validation';
-import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } from './services/march-reach';
+import { marchBudget, reachOverRounds, type MarchCosts, type MarchTerrain } from './services/march-reach';
 import { outlineSquares } from './services/square-outline';
 import { orderWarningItems, orderWarnings } from './services/order-check';
 import { commanderInfluenceReach, inCommanderInfluence } from './services/commander-influence';
@@ -218,7 +218,8 @@ export class App implements AfterViewInit {
     { keys: 'B', does: 'Select Army B.' },
     { keys: 'H', does: 'Toggle Hide, the same as the Hide button.' },
     { keys: 'C', does: 'Toggle CMD, the same as the CMD button.' },
-    { keys: 'R', does: 'Toggle RG, the same as the RG button.' },
+    { keys: 'R', does: 'Toggle Rg, firing range only, the same as the Rg button.' },
+    { keys: 'M', does: 'Toggle Move, 10 rounds of movement for the selected federation, the same as the Move button.' },
     { keys: 'E', does: 'Toggle Err, the same as the Err button.' },
     { keys: 'Ctrl+Z', does: 'Undo the last order change.' },
     { keys: 'Ctrl+Y', does: 'Redo the last undo.' },
@@ -235,7 +236,7 @@ export class App implements AfterViewInit {
     { keys: 'Drag', does: 'Move a placed federation, or place a tray federation. Drag a placed federation back to the tray to return it.' },
     { keys: 'Drag on empty map', does: 'Draw a box and select the own federations inside it.' },
     { keys: 'Shift-drag', does: 'With a map or tray selection, drag a box and paste the selection into it. Federations that do not fit stay selected.' },
-    { keys: 'Right-click', does: 'Open federation or paint settings. On an editable order button, clear that value.' },
+    { keys: 'Right-click', does: 'Open federation or paint settings. On an editable order button, clear that value on this federation, on the selected federations, or on every federation.' },
   ] as const;
   private readonly heightNumbersStorageKey = 'ausim.show-height-numbers';
   private readonly movementPathStorageKey = 'ausim.show-movement-path';
@@ -250,6 +251,9 @@ export class App implements AfterViewInit {
   private readonly sheetPanelStorageKey = 'ausim.sheet-panel';
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
   protected rangeOn = false;
+  protected moveOn = false;
+  private moveReachCacheKey = '';
+  private moveReachCache: Array<{ key: string; x: number; y: number; w: number; h: number; fill: string }> = [];
   protected tipsOn = false;
   protected cmdOn = true;
   protected errorsOn = false;
@@ -978,6 +982,34 @@ export class App implements AfterViewInit {
     this.changeDetector.markForCheck();
   }
 
+  protected clearCoordinateMenuSelectedValues(): void {
+    const mode = this.coordinateClearMenu;
+    this.coordinateClearMenu = null;
+    if (!mode) {
+      return;
+    }
+    const ids = this.selectedOwnFederationIds();
+    if (!ids.length) {
+      this.statusMessage = `Select federations before clearing ${this.clearMenuLabel(mode)}.`;
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.beginUndo();
+    try {
+      for (const id of ids) {
+        this.clearChipModeOnFederation(id, mode, false);
+      }
+    } finally {
+      this.endUndo();
+    }
+    this.autoSaveDraft();
+    this.statusMessage =
+      ids.length === 1
+        ? `Cleared ${this.clearMenuLabel(mode)} on federation ${ids[0]}.`
+        : `Cleared ${this.clearMenuLabel(mode)} on ${ids.length} selected federations.`;
+    this.changeDetector.markForCheck();
+  }
+
   protected clearCoordinateMenuAllValues(): void {
     const mode = this.coordinateClearMenu;
     this.coordinateClearMenu = null;
@@ -1004,6 +1036,16 @@ export class App implements AfterViewInit {
     this.autoSaveDraft();
     this.statusMessage = `Cleared ${this.clearMenuLabel(mode)} on every federation.`;
     this.changeDetector.markForCheck();
+  }
+
+  private selectedOwnFederationIds(): number[] {
+    if (this.selectedMapFederations.length) {
+      return this.selectedMapFederations.filter((id) => !!this.federationUnit(id, 'own'));
+    }
+    if (this.highlightedFederationKind === 'own' && this.highlightedFederationId !== null) {
+      return [this.highlightedFederationId];
+    }
+    return [];
   }
 
   private isClearableChipMode(
@@ -4858,6 +4900,14 @@ export class App implements AfterViewInit {
     this.rangeOn = !this.rangeOn;
   }
 
+  protected toggleMove(): void {
+    this.moveOn = !this.moveOn;
+    if (this.moveOn && !this.moveFocus()) {
+      this.statusMessage = 'Click one federation to show 10 rounds of movement.';
+    }
+    this.changeDetector.markForCheck();
+  }
+
   protected toggleTips(): void {
     this.tipsOn = !this.tipsOn;
   }
@@ -5171,29 +5221,50 @@ export class App implements AfterViewInit {
     return box ? { ...box, color: this.rangeColor(hover.kind, true) } : null;
   }
 
-  protected marchBorders(): Array<{ key: string; d: string }> {
+  protected moveReachSquares(): Array<{ key: string; x: number; y: number; w: number; h: number; fill: string }> {
+    const focus = this.moveFocus();
     const metrics = this.rangeMetrics();
-    if (!this.rangeOn || !metrics || this.hoveredFed) {
+    if (!focus || !metrics) {
       return [];
     }
-    const borders: Array<{ key: string; d: string }> = [];
-    for (const kind of ['own', 'enemy'] as const) {
-      const outline = outlineSquares(this.armyMarchSquares(kind, metrics), metrics);
-      if (outline) {
-        borders.push({ key: kind, d: outline });
-      }
+    const cacheKey = `${this.layoutRevision}:${focus.kind}:${focus.unit.id}:${focus.coord.x},${focus.coord.y}:${metrics.cellW}:${metrics.cellH}:${metrics.minX}:${metrics.minY}`;
+    if (cacheKey === this.moveReachCacheKey) {
+      return this.moveReachCache;
     }
-    return borders;
+    const family = this.marchFamily(focus.unit, this.chipArmyName(focus.kind));
+    const movement = this.rules.getSimBattleStore().movement;
+    const budget = marchBudget(
+      this.rules.getBattalionRuleByShortName(this.chipArmyName(focus.kind), focus.unit.troopCode)?.simMovement ?? null,
+    );
+    const squares = reachOverRounds(focus.coord.x, focus.coord.y, budget, 10, family, this.marchTerrain(), this.marchCosts(movement));
+    this.moveReachCacheKey = cacheKey;
+    this.moveReachCache = squares
+      .filter((square) => square.x >= metrics.minX && square.x <= metrics.maxX && square.y >= metrics.minY && square.y <= metrics.maxY)
+      .map((square) => ({
+        key: `${square.x},${square.y}`,
+        x: metrics.axis + (square.x - metrics.minX) * metrics.cellW,
+        y: metrics.axisY + (square.y - metrics.minY) * metrics.cellH,
+        w: metrics.cellW,
+        h: metrics.cellH,
+        fill: this.moveRoundFill(square.round),
+      }));
+    return this.moveReachCache;
   }
 
-  protected hoverMarch(): string | null {
-    const hover = this.hoveredFed;
-    const metrics = this.rangeMetrics();
-    if (!this.rangeOn || !hover || !metrics) {
+  private moveRoundFill(round: number): string {
+    const step = Math.min(9, Math.max(0, round - 1)) / 9;
+    const alpha = (0.46 - step * 0.36).toFixed(2);
+    return `rgba(255, 176, 0, ${alpha})`;
+  }
+
+  private moveFocus(): { unit: FederationUnit; kind: 'own' | 'enemy'; coord: Coordinate } | null {
+    if (!this.moveOn || this.selectedMapFederations.length > 1 || this.highlightedFederationId === null) {
       return null;
     }
-    const outline = outlineSquares(this.unitMarchSquares(hover.unit, hover.kind, metrics), metrics);
-    return outline || null;
+    const kind = this.highlightedFederationKind;
+    const unit = this.federationUnit(this.highlightedFederationId, kind);
+    const coord = unit ? (kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit)) : null;
+    return unit && coord ? { unit, kind, coord } : null;
   }
 
   protected blockedRangeSquares(): Array<{ key: string; x: number; y: number; w: number; h: number }> {
@@ -5400,45 +5471,6 @@ export class App implements AfterViewInit {
       }
     }
     return outlineSquares(covered, metrics);
-  }
-
-  private armyMarchSquares(
-    kind: 'own' | 'enemy',
-    metrics: { minX: number; maxX: number; minY: number; maxY: number },
-  ): Set<string> {
-    const covered = new Set<string>();
-    const units = kind === 'own' ? (this.selectedArmy?.units ?? []) : (this.enemyArmy?.units ?? []);
-    for (const unit of units) {
-      for (const key of this.unitMarchSquares(unit, kind, metrics)) {
-        covered.add(key);
-      }
-    }
-    return covered;
-  }
-
-  private unitMarchSquares(
-    unit: FederationUnit,
-    kind: 'own' | 'enemy',
-    metrics: { minX: number; maxX: number; minY: number; maxY: number },
-  ): Set<string> {
-    const covered = new Set<string>();
-    const coord = kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit);
-    if (!coord) {
-      return covered;
-    }
-    covered.add(`${coord.x},${coord.y}`);
-    const family = this.marchFamily(unit, this.chipArmyName(kind));
-    const movement = this.rules.getSimBattleStore().movement;
-    const budget = marchBudget(
-      this.rules.getBattalionRuleByShortName(this.chipArmyName(kind), unit.troopCode)?.simMovement ?? null,
-    );
-    for (const square of reachableSquares(coord.x, coord.y, budget, family, this.marchTerrain(), this.marchCosts(movement))) {
-      if (square.x < metrics.minX || square.x > metrics.maxX || square.y < metrics.minY || square.y > metrics.maxY) {
-        continue;
-      }
-      covered.add(`${square.x},${square.y}`);
-    }
-    return covered;
   }
 
   private marchCosts(movement: {
@@ -7277,7 +7309,7 @@ export class App implements AfterViewInit {
   protected destOverlay(): Array<{ key: string; x1: number; y1: number; x2: number; y2: number; fire: boolean; blocked: boolean; alt: boolean }> {
     const metrics = this.rangeMetrics();
     const id = this.highlightedFederationId;
-    if (!this.showMovementPath || !metrics || id === null) {
+    if ((!this.showMovementPath && !this.moveOn) || !metrics || id === null) {
       return [];
     }
     const kind = this.highlightedFederationKind;
@@ -8828,7 +8860,7 @@ export class App implements AfterViewInit {
 
   private applyToggleKey(event: KeyboardEvent): boolean {
     const key = event.key.toLowerCase();
-    if (key !== 'h' && key !== 'c' && key !== 'r' && key !== 'e') {
+    if (key !== 'h' && key !== 'c' && key !== 'r' && key !== 'm' && key !== 'e') {
       return false;
     }
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
@@ -8851,6 +8883,8 @@ export class App implements AfterViewInit {
       this.toggleCmd();
     } else if (key === 'r') {
       this.toggleRange();
+    } else if (key === 'm') {
+      this.toggleMove();
     } else {
       this.toggleErrors();
     }

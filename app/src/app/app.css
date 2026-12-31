@@ -849,7 +849,7 @@ input[type='date'] {
 
 .map-view-modes {
   display: grid;
-  grid-template-columns: repeat(4, 56px);
+  grid-template-columns: repeat(5, 56px);
   grid-auto-rows: auto;
   gap: 2px 4px;
   align-self: start;
@@ -1140,7 +1140,10 @@ span.chip-mode-value {
   font-size: 0.95rem;
 }
 
-.app-shell.laptop-layout .map-view-modes,
+.app-shell.laptop-layout .map-view-modes {
+  grid-template-columns: repeat(5, 48px);
+}
+
 .app-shell.laptop-layout .deploy-chip-picker {
   grid-template-columns: repeat(4, 48px);
 }
@@ -1251,7 +1254,10 @@ span.chip-mode-value {
     min-width: 52px;
   }
 
-  .app-shell.laptop-layout .map-view-modes,
+  .app-shell.laptop-layout .map-view-modes {
+    grid-template-columns: repeat(5, 44px);
+  }
+
   .app-shell.laptop-layout .deploy-chip-picker {
     grid-template-columns: repeat(4, 44px);
   }
@@ -1345,18 +1351,21 @@ span.chip-mode-value {
   }
 
   .app-shell.laptop-layout .chip-mode {
-    flex-basis: 36px;
-    min-width: 36px;
+    flex-basis: 30px;
+    min-width: 30px;
   }
 
   .app-shell.laptop-layout .chip-mode.split {
     margin-left: 4px;
     padding-left: 4px;
-    flex-basis: 42px;
-    min-width: 42px;
+    flex-basis: 36px;
+    min-width: 36px;
   }
 
-  .app-shell.laptop-layout .map-view-modes,
+  .app-shell.laptop-layout .map-view-modes {
+    grid-template-columns: repeat(5, 38px);
+  }
+
   .app-shell.laptop-layout .deploy-chip-picker {
     grid-template-columns: repeat(4, 40px);
   }
@@ -1382,18 +1391,22 @@ span.chip-mode-value {
   }
 
   .app-shell.laptop-layout .chip-mode {
-    flex-basis: 34px;
-    min-width: 34px;
+    flex-basis: 28px;
+    min-width: 28px;
   }
 
   .app-shell.laptop-layout .chip-mode.split {
     margin-left: 2px;
     padding-left: 2px;
-    flex-basis: 40px;
-    min-width: 40px;
+    flex-basis: 34px;
+    min-width: 34px;
   }
 
-  .app-shell.laptop-layout .map-view-modes,
+  .app-shell.laptop-layout .map-view-modes {
+    grid-template-columns: repeat(5, 34px);
+    gap: 2px;
+  }
+
   .app-shell.laptop-layout .deploy-chip-picker {
     grid-template-columns: repeat(4, 34px);
     gap: 2px;
@@ -1414,17 +1427,17 @@ span.chip-mode-value {
 
 @media (max-width: 800px) {
   .app-shell.laptop-layout .chip-mode {
+    flex-basis: 28px;
+    min-width: 28px;
+  }
+
+  .app-shell.laptop-layout .chip-mode.split {
     flex-basis: 34px;
     min-width: 34px;
   }
 
-  .app-shell.laptop-layout .chip-mode.split {
-    flex-basis: 40px;
-    min-width: 40px;
-  }
-
   .app-shell.laptop-layout .map-view-modes {
-    grid-template-columns: repeat(4, 34px);
+    grid-template-columns: repeat(5, 34px);
   }
 }
 

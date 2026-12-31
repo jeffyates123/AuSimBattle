@@ -179,6 +179,7 @@
       <div class="warning-dialog" role="dialog" aria-label="Clear value">
         <p>Clear {{ clearMenuLabel(coordinateClearMenu) }}?</p>
         <button type="button" class="sim-choice" (click)="clearCoordinateMenuValue()">Clear this fed</button>
+        <button type="button" class="sim-choice" (click)="clearCoordinateMenuSelectedValues()">Clear all selected feds</button>
         <button type="button" class="sim-choice" (click)="clearCoordinateMenuAllValues()">Clear all feds</button>
         <button type="button" (click)="coordinateClearMenu = null">Cancel</button>
       </div>
@@ -480,9 +481,17 @@
                 class="mode-toggle"
                 [class.active]="rangeOn"
                 [attr.aria-pressed]="rangeOn"
-                title="RG shows firing range and march.&#10;Red line: army A firing range, facing down the map.&#10;Blue line: army B firing range, facing up the map.&#10;Dashed orange line: how far that army can march this bound.&#10;Hover a federation to show only that federation:&#10;Light red or blue box: that federation's firing range to either side and in front.&#10;Bright squares: hidden by line of sight.&#10;Solid gold line: that federation's march this bound."
+                title="Rg shows firing range.&#10;Red line: army A firing range, facing down the map.&#10;Blue line: army B firing range, facing up the map.&#10;Hover a federation to show only that federation:&#10;Light red or blue box: that federation's firing range to either side and in front.&#10;Bright squares: hidden by line of sight."
                 (click)="toggleRange()"
-              >RG</button>
+              >Rg</button>
+              <button
+                type="button"
+                class="mode-toggle"
+                [class.active]="moveOn"
+                [attr.aria-pressed]="moveOn"
+                title="Move shows 10 rounds of movement for the selected federation from the square it is shown on.&#10;Near squares are stronger gold. Farther rounds fade.&#10;White lines show the selected federation path to D1, D2, AD1, and AD2."
+                (click)="toggleMove()"
+              >Move</button>
               <button
                 type="button"
                 class="mode-toggle"
@@ -529,6 +538,14 @@
                 title="Mark federations with save errors. Hover a marked federation to read the error."
                 (click)="toggleErrors()"
               >Err</button>
+              <button
+                type="button"
+                class="mode-toggle"
+                [class.active]="showHeightNumbers"
+                [attr.aria-pressed]="showHeightNumbers"
+                title="Show or hide the height numbers on the map"
+                (click)="toggleHeightNumbers()"
+              >Elev.</button>
             </div>
             @if (sheetPanelOpen && sheetView === 'deploy') {
             <div class="chip-display-picker deploy-chip-picker" role="radiogroup" aria-label="Deploy chip display">
@@ -831,16 +848,11 @@
           <path class="commander-influence-boundary-halo" [attr.d]="influence" fill="none" stroke="#102028" stroke-width="7" stroke-linejoin="miter" stroke-linecap="square" />
           <path class="commander-influence-boundary" [attr.d]="influence" fill="none" stroke="#00e5ff" stroke-width="3.5" stroke-linejoin="miter" stroke-linecap="square" />
         }
+        @for (square of moveReachSquares(); track square.key) {
+          <rect class="move-reach" [attr.x]="square.x" [attr.y]="square.y" [attr.width]="square.w" [attr.height]="square.h" [attr.fill]="square.fill" />
+        }
         @for (border of rangeBorders(); track border.key) {
           <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
-        }
-        @for (border of marchBorders(); track border.key) {
-          <path class="march-army-halo" [attr.d]="border.d" fill="none" stroke="#212121" stroke-width="7" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="10 6" />
-          <path class="march-army" [attr.d]="border.d" fill="none" stroke="#ff6d00" stroke-width="3.5" stroke-linejoin="miter" stroke-linecap="butt" stroke-dasharray="10 6" />
-        }
-        @if (hoverMarch(); as march) {
-          <path class="march-unit-halo" [attr.d]="march" fill="none" stroke="#212121" stroke-width="8" stroke-linejoin="miter" stroke-linecap="square" />
-          <path class="march-unit" [attr.d]="march" fill="none" stroke="#ffca28" stroke-width="4.5" stroke-linejoin="miter" stroke-linecap="square" />
         }
         @for (line of rangeLines(); track line.key) {
           <rect [attr.x]="line.x" [attr.y]="line.y" [attr.width]="line.w" [attr.height]="line.h" fill="none" [attr.stroke]="line.color" stroke-width="2" />

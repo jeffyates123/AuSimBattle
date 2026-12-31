@@ -54,15 +54,69 @@ export function reachableSquares(
   cells: MarchTerrain[],
   costs: MarchCosts,
 ): Array<{ x: number; y: number }> {
-  if (movement < 1) {
+  const byKey = new Map(cells.map((cell) => [`${cell.x},${cell.y}`, cell]));
+  return searchReach([{ x: startX, y: startY }], movement, family, byKey, costs, new Set([`${startX},${startY}`]));
+}
+
+/** Fresh movement budget each round. Round 1 is the nearest band. */
+export function reachOverRounds(
+  startX: number,
+  startY: number,
+  movement: number,
+  rounds: number,
+  family: MarchFamily,
+  cells: MarchTerrain[],
+  costs: MarchCosts,
+): Array<{ x: number; y: number; round: number }> {
+  if (movement < 1 || rounds < 1) {
     return [];
   }
   const byKey = new Map(cells.map((cell) => [`${cell.x},${cell.y}`, cell]));
-  if (!byKey.has(`${startX},${startY}`)) {
+  const startKey = `${startX},${startY}`;
+  if (!byKey.has(startKey)) {
     return [];
   }
-  const best = new Map<string, number>([[`${startX},${startY}`, movement]]);
-  const queue: Array<{ x: number; y: number; remaining: number }> = [{ x: startX, y: startY, remaining: movement }];
+  const earliest = new Map<string, number>([[startKey, 0]]);
+  const reached: Array<{ x: number; y: number; round: number }> = [];
+  for (let round = 1; round <= rounds; round += 1) {
+    const starts = [...earliest.keys()].map((key) => {
+      const [x, y] = key.split(',').map(Number);
+      return { x, y };
+    });
+    const known = new Set(earliest.keys());
+    const found = searchReach(starts, movement, family, byKey, costs, known);
+    if (!found.length) {
+      break;
+    }
+    for (const square of found) {
+      earliest.set(`${square.x},${square.y}`, round);
+      reached.push({ x: square.x, y: square.y, round });
+    }
+  }
+  return reached;
+}
+
+function searchReach(
+  starts: Array<{ x: number; y: number }>,
+  movement: number,
+  family: MarchFamily,
+  byKey: Map<string, MarchTerrain>,
+  costs: MarchCosts,
+  skip: Set<string>,
+): Array<{ x: number; y: number }> {
+  if (movement < 1) {
+    return [];
+  }
+  const best = new Map<string, number>();
+  const queue: Array<{ x: number; y: number; remaining: number }> = [];
+  for (const start of starts) {
+    const key = `${start.x},${start.y}`;
+    if (!byKey.has(key) || (best.get(key) ?? -1) >= movement) {
+      continue;
+    }
+    best.set(key, movement);
+    queue.push({ x: start.x, y: start.y, remaining: movement });
+  }
   while (queue.length) {
     queue.sort((left, right) => right.remaining - left.remaining);
     const current = queue.shift()!;
@@ -97,7 +151,7 @@ export function reachableSquares(
   }
   const reached: Array<{ x: number; y: number }> = [];
   for (const key of best.keys()) {
-    if (key === `${startX},${startY}`) {
+    if (skip.has(key)) {
       continue;
     }
     const [x, y] = key.split(',').map(Number);

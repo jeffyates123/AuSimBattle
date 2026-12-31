@@ -1603,6 +1603,7 @@ describe('App', () => {
     app.onCoordinateModeContextMenu(new MouseEvent('contextmenu', { cancelable: true }), 'destination1');
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Clear this fed');
+    expect(fixture.nativeElement.textContent).toContain('Clear all selected feds');
     expect(fixture.nativeElement.textContent).toContain('Clear all feds');
     app.clearCoordinateMenuAllValues();
     expect(app.coordinateClearMenu).toBeNull();
@@ -1666,6 +1667,7 @@ describe('App', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Clear Order?');
     expect(fixture.nativeElement.textContent).toContain('Clear this fed');
+    expect(fixture.nativeElement.textContent).toContain('Clear all selected feds');
     expect(fixture.nativeElement.textContent).toContain('Clear all feds');
     app.clearCoordinateMenuValue();
     expect(app.federationOrders.get(1)?.primary.order).toBeNull();
@@ -1679,6 +1681,77 @@ describe('App', () => {
     expect(app.federationOrders.get(2)?.primary.formation).toBeNull();
     expect(app.federationOrders.get(2)?.primary.order).toBe(12);
     expect(app.statusMessage).toBe('Cleared Formation on every federation.');
+  });
+
+  it('clears that order field only on the selected federations', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      selectChipMode(mode: 'xy'): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      onChipClick(event: MouseEvent, unitId: number, kind: 'own'): void;
+      onDeployPreviewKey(event: KeyboardEvent): void;
+      onCoordinateModeContextMenu(event: MouseEvent, mode: 'destination1' | 'order'): void;
+      clearCoordinateMenuSelectedValues(): void;
+      undoLastOrderChange(): void;
+      setupZones: { A: { minX: number; minY: number }; B: { minX: number; minY: number } };
+      selectedArmySide: 'A' | 'B';
+      federationOrders: Map<number, FederationOrder>;
+      coordinateClearMenu: string | null;
+      statusMessage: string;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    const zone = app.setupZones[app.selectedArmySide];
+    const click = new MouseEvent('click');
+    app.selectChipMode('xy');
+    app.onPaletteUnitClick(click, 1);
+    app.onCellClick(click, zone.minX, zone.minY + 1);
+    app.onPaletteUnitClick(click, 2);
+    app.onCellClick(click, zone.minX + 1, zone.minY + 1);
+    app.onPaletteUnitClick(click, 3);
+    app.onCellClick(click, zone.minX + 2, zone.minY + 1);
+    app.federationOrders.get(1)!.primary.destination1 = { x: 4, y: 22 };
+    app.federationOrders.get(1)!.primary.order = 11;
+    app.federationOrders.get(2)!.primary.destination1 = { x: 5, y: 22 };
+    app.federationOrders.get(2)!.primary.order = 12;
+    app.federationOrders.get(3)!.primary.destination1 = { x: 6, y: 22 };
+    app.federationOrders.get(3)!.primary.order = 13;
+
+    app.onChipClick(click, 1, 'own');
+    app.onChipClick(new MouseEvent('click', { ctrlKey: true }), 2, 'own');
+    app.onCoordinateModeContextMenu(new MouseEvent('contextmenu', { cancelable: true }), 'destination1');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Clear Destination 1?');
+    expect(fixture.nativeElement.textContent).toContain('Clear all selected feds');
+    app.clearCoordinateMenuSelectedValues();
+    expect(app.coordinateClearMenu).toBeNull();
+    expect(app.federationOrders.get(1)?.primary.destination1).toEqual({ x: null, y: null });
+    expect(app.federationOrders.get(2)?.primary.destination1).toEqual({ x: null, y: null });
+    expect(app.federationOrders.get(3)?.primary.destination1).toEqual({ x: 6, y: 22 });
+    expect(app.federationOrders.get(1)?.primary.order).toBe(11);
+    expect(app.federationOrders.get(2)?.primary.order).toBe(12);
+    expect(app.federationOrders.get(3)?.primary.order).toBe(13);
+    expect(app.statusMessage).toBe('Cleared Destination 1 on 2 selected federations.');
+
+    app.undoLastOrderChange();
+    expect(app.federationOrders.get(1)?.primary.destination1).toEqual({ x: 4, y: 22 });
+    expect(app.federationOrders.get(2)?.primary.destination1).toEqual({ x: 5, y: 22 });
+
+    app.onCoordinateModeContextMenu(new MouseEvent('contextmenu', { cancelable: true }), 'order');
+    app.clearCoordinateMenuSelectedValues();
+    expect(app.federationOrders.get(1)?.primary.order).toBeNull();
+    expect(app.federationOrders.get(2)?.primary.order).toBeNull();
+    expect(app.federationOrders.get(3)?.primary.order).toBe(13);
+    expect(app.statusMessage).toBe('Cleared Order on 2 selected federations.');
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'Escape' }));
+    app.onCoordinateModeContextMenu(new MouseEvent('contextmenu', { cancelable: true }), 'destination1');
+    app.clearCoordinateMenuSelectedValues();
+    expect(app.statusMessage).toContain('Select federations');
+    expect(app.federationOrders.get(3)?.primary.destination1).toEqual({ x: 6, y: 22 });
   });
 
   it('shift-selects a federation range and places that tray group by click or drag', async () => {
@@ -2690,7 +2763,9 @@ describe('App', () => {
     const labels = [...fixture.nativeElement.querySelectorAll('button')].map((button) => (button as HTMLButtonElement).textContent?.trim());
     expect(labels).toContain('Ty');
     expect(labels).not.toContain('Sh');
-    expect(labels).toContain('RG');
+    expect(labels).toContain('Rg');
+    expect(labels).toContain('Move');
+    expect(labels).toContain('Elev.');
     expect(labels).toContain('Tips');
     expect(labels).toContain('CMD');
     expect(labels).toContain('Err');
@@ -2742,24 +2817,24 @@ describe('App', () => {
     expect(tip.textContent).toContain('Headcount');
     expect(tip.textContent).toContain('2823');
     expect(fixture.nativeElement.querySelector('.range-overlay path')).toBeNull();
-    const range = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'RG') as HTMLButtonElement;
+    const range = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Rg') as HTMLButtonElement;
     range.click();
     fixture.detectChanges();
     expect(app.rangeOn).toBe(true);
-    expect(fixture.nativeElement.querySelector('.range-overlay path')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('.range-overlay path')).toBeNull();
     const fedLine = fixture.nativeElement.querySelector('.range-overlay rect') as SVGRectElement;
     expect(fedLine).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('path.march-unit')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('path.march-unit')).toBeNull();
     expect(fixture.nativeElement.querySelector('path.march-army')).toBeNull();
     (app as unknown as { clearFedHover(): void }).clearFedHover();
     fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('path.march-army')).toBeTruthy();
-    expect(fixture.nativeElement.querySelector('path.march-unit')).toBeNull();
+    expect(fixture.nativeElement.querySelector('path.march-army')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.range-overlay path')).toBeTruthy();
     app.hoverFed(unit, 'own', new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
     fixture.detectChanges();
-    expect(range.title).toContain('Solid gold line');
-    expect(range.title).toContain('Dashed orange line');
     expect(range.title).toContain('Bright squares');
+    expect(range.title).not.toContain('Solid gold line');
+    expect(range.title).not.toContain('Dashed orange line');
 
     const tips = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips') as HTMLButtonElement;
     tips.click();
@@ -2970,6 +3045,61 @@ describe('App', () => {
     expect(app.cellLabel({ feature: 'woods', height: 6, token: 'W6' })).toBe('W6');
     expect(localStorage.getItem('ausim.show-height-numbers')).toBe('on');
     expect(fixture.nativeElement.querySelector('.settings-menu')?.textContent).toContain('Height numbers On');
+
+    const elev = [...fixture.nativeElement.querySelectorAll('.map-view-modes button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Elev.',
+    ) as HTMLButtonElement;
+    expect(elev.getAttribute('aria-pressed')).toBe('true');
+    elev.click();
+    fixture.detectChanges();
+    expect(app.showHeightNumbers).toBe(false);
+    expect(elev.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('shows 10 rounds of movement for one selected federation and the white path lines', async () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance as unknown as {
+      onTurnFileSelected(event: Event): Promise<void>;
+      onArmySelected(army: string): void;
+      onPaletteUnitClick(event: MouseEvent, unitId: number): void;
+      onCellClick(event: MouseEvent, x: number, y: number): void;
+      onCellDrop(event: { preventDefault(): void; dataTransfer: { getData(format: string): string } }, x: number, y: number): void;
+      selectChipMode(mode: 'xy' | 'destination1'): void;
+      selectFederation(unitId: number, kind: 'own' | 'enemy'): void;
+      toggleMove(): void;
+      moveOn: boolean;
+      showMovementPath: boolean;
+      moveReachSquares(): Array<{ fill: string }>;
+    };
+    const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
+    const file = new File([body], '124D0113.txt', { type: 'text/plain' });
+    await app.onTurnFileSelected({ target: { files: [file], value: '' } } as unknown as Event);
+    app.onArmySelected('Army A');
+    fixture.detectChanges();
+    const click = new MouseEvent('click');
+    app.selectChipMode('xy');
+    app.onPaletteUnitClick(click, 1);
+    app.onCellClick(click, 12, 2);
+    app.selectChipMode('destination1');
+    app.onCellDrop({ preventDefault() {}, dataTransfer: { getData: () => '1' } }, 18, 16);
+    app.selectFederation(1, 'own');
+    fixture.detectChanges();
+    expect(app.showMovementPath).toBe(false);
+    expect(fixture.nativeElement.querySelector('.range-overlay line')).toBeNull();
+    expect(fixture.nativeElement.querySelector('rect.move-reach')).toBeNull();
+
+    const move = [...fixture.nativeElement.querySelectorAll('.map-view-modes button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Move',
+    ) as HTMLButtonElement;
+    move.click();
+    fixture.detectChanges();
+    expect(app.moveOn).toBe(true);
+    const squares = app.moveReachSquares();
+    expect(squares.length).toBeGreaterThan(8);
+    expect(squares[0].fill).not.toBe(squares[squares.length - 1].fill);
+    expect(fixture.nativeElement.querySelectorAll('rect.move-reach').length).toBe(squares.length);
+    expect(fixture.nativeElement.querySelector('.range-overlay line')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('path.march-unit')).toBeNull();
   });
 
   it('toggles the selected federation movement path from Settings', async () => {
@@ -4311,6 +4441,11 @@ describe('App', () => {
     expect(app.rangeOn).toBe(true);
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'r' }));
     expect(app.rangeOn).toBe(false);
+
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'm' }));
+    expect((app as unknown as { moveOn: boolean }).moveOn).toBe(true);
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'm' }));
+    expect((app as unknown as { moveOn: boolean }).moveOn).toBe(false);
 
     app.tipsOn = true;
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'e' }));

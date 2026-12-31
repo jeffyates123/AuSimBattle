@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { marchBudget, reachableSquares, type MarchCosts, type MarchTerrain } from './march-reach';
+import { marchBudget, reachOverRounds, reachableSquares, type MarchCosts, type MarchTerrain } from './march-reach';
 
 const costs: MarchCosts = {
   clear: { infantry: 2, cavalry: 2, artillery: 2 },
@@ -99,6 +99,22 @@ describe('march reach', () => {
     expect(marchBudget(18, true, 60)).toBe(20);
     expect(marchBudget(8, true, 60)).toBe(8);
     expect(marchBudget(8, false, 60)).toBe(8);
+  });
+
+  it('paints later rounds beyond one fresh movement budget', () => {
+    const cells: MarchTerrain[] = [];
+    for (let y = 1; y <= 12; y += 1) {
+      for (let x = 1; x <= 12; x += 1) {
+        cells.push({ x, y, kind: 'clear', height: 2, entrenched: false });
+      }
+    }
+    const one = reachableSquares(4, 4, 6, 'infantry', cells, costs);
+    const bands = reachOverRounds(4, 4, 6, 2, 'infantry', cells, costs);
+    expect(has(one, 7, 4)).toBe(true);
+    expect(has(one, 8, 4)).toBe(false);
+    expect(bands.find((square) => square.x === 7 && square.y === 4)?.round).toBe(1);
+    expect(bands.find((square) => square.x === 10 && square.y === 4)?.round).toBe(2);
+    expect(bands.some((square) => square.round > 2)).toBe(false);
   });
 
   it('lets a rifleman with 8 movement points reach 4 clear squares', () => {

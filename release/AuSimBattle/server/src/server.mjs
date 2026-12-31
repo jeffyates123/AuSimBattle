@@ -3,12 +3,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import crypto from 'node:crypto';
+import { attachCollectionRoutes, createCollectionStore } from './collection-store.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..', '..');
 const appDist = path.resolve(repoRoot, process.env.APP_DIST ?? 'app/dist/ausim-battle/browser');
 const dataRoot = path.resolve(repoRoot, process.env.DATA_ROOT ?? 'server/data/battles');
+const collectionRoot = path.resolve(repoRoot, process.env.COLLECTION_ROOT ?? 'Austerlitz-Sim-Battle-Turns');
+const collectionStore = createCollectionStore({ collectionRoot, publicRoot: appDist });
 
 const app = express();
 app.disable('x-powered-by');
@@ -95,6 +98,25 @@ app.get('/api/me', (request, response) => {
     isAdmin: session.isAdmin,
     displayName: session.displayName,
   });
+});
+
+app.get('/api/turn-file', withLocalSession, async (request, response) => {
+  const code = firstQuery(request.query.code).toUpperCase();
+  const simText = firstQuery(request.query.sim);
+  const match = code.match(/^(\d+)([A-Z])(\d{4})$/);
+  if (!match || (simText && !/^\d+$/.test(simText))) {
+    jsonError(response, 400, 'A turn code such as 136F0209 is required.');
+    return;
+  }
+  const kind = firstQuery(request.query.kind).toLowerCase() === 'setup' ? 'setup' : 'results';
+  const found = kind === 'setup'
+    ? await findSetupFile(code, match[1], match[2], match[3], simText)
+    : await findTurnFile(code, match[1], match[2], match[3], simText);
+  if (!found) {
+    jsonError(response, 404, 'That turn file was not found.');
+    return;
+  }
+  response.json(found);
 });
 
 app.get('/api/setup-terrain', withLocalSession, async (request, response) => {
@@ -224,6 +246,8 @@ app.get('/api/admin/battles/:id/sheet', withLocalSession, requireAdmin, async (r
   }
 });
 
+attachCollectionRoutes(app, collectionStore, { jsonError, withLocalSession });
+
 app.use('/api', (_request, response) => {
   jsonError(response, 404, 'Unknown API route.');
 });
@@ -249,6 +273,129 @@ function safeName(name) {
 function firstQuery(value) {
   const picked = Array.isArray(value) ? value[0] : value;
   return String(picked ?? '').trim();
+}
+
+async function findTurnFile(code, gameDigits, letter, mmyy, sim) {
+  const named = await findNamedTurnFile(code, hasBattleResults);
+  if (named && (!named.turnText || hasBattleResults(named.turnText))) {
+    return named;
+  }
+  return findStoredResultsTurn(gameDigits, letter, mmyy, sim);
+}
+
+async function findSetupFile(code, gameDigits, letter, mmyy, sim) {
+  const named = await findNamedTurnFile(code, hasBattleSetup);
+  if (named && (!named.turnText || hasBattleSetup(named.turnText))) {
+    return named;
+  }
+  return findStoredSetupForMonth(gameDigits, letter, mmyy, sim);
+}
+
+async function findNamedTurnFile(code, matchesText) {
+  const dirs = [path.join(repoRoot, 'Austerlitz-Sim-Battle-Turns', 'battle-turns'), repoRoot];
+  const collectionRoot = path.join(repoRoot, 'Austerlitz-Sim-Battle-Turns');
+  try {
+    const folders = await fs.readdir(collectionRoot, { withFileTypes: true });
+    for (const folder of folders) {
+      if (folder.isDirectory() && /^\d+_[A-Za-z]$/.test(folder.name)) {
+        dirs.push(path.join(collectionRoot, folder.name));
+      }
+    }
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  for (const dir of dirs) {
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch (error) {
+      if (error && error.code === 'ENOENT') {
+        continue;
+      }
+      throw error;
+    }
+    const files = entries.filter((entry) => entry.isFile() && isTurnCodeFile(entry.name, code));
+    const txt = files.find((entry) => entry.name.toLowerCase().endsWith('.txt'));
+    const pdf = files.find((entry) => entry.name.toLowerCase().endsWith('.pdf'));
+    if (txt) {
+      const turnText = await fs.readFile(path.join(dir, txt.name), 'utf8');
+      if (matchesText(turnText)) {
+        return { fileName: txt.name, turnText };
+      }
+    }
+    if (pdf) {
+      const bytes = await fs.readFile(path.join(dir, pdf.name));
+      return { fileName: pdf.name, pdfBase64: bytes.toString('base64') };
+    }
+  }
+  return null;
+}
+
+function isTurnCodeFile(name, code) {
+  const parsed = path.parse(name);
+  const ext = parsed.ext.toLowerCase();
+  if (ext !== '.txt' && ext !== '.pdf') {
+    return false;
+  }
+  const stem = parsed.name.toUpperCase();
+  const wanted = code.toUpperCase();
+  return stem === wanted || stem.startsWith(`${wanted}_`);
+}
+
+async function findStoredResultsTurn(gameDigits, letter, mmyy, sim) {
+  const ids = await listBattleIds();
+  const wanted = sim ? `AU-${gameDigits}_${letter}_${mmyy}_Sim${sim}` : null;
+  const folder = new RegExp(`^AU-${gameDigits}_${letter}_${mmyy}_Sim\\d+$`);
+  for (const id of ids) {
+    if (wanted ? id !== wanted : !folder.test(id)) {
+      continue;
+    }
+    const fileName = `${id}_Battle.txt`;
+    try {
+      const turnText = await fs.readFile(battleFile(id, fileName), 'utf8');
+      if (hasBattleResults(turnText)) {
+        return { fileName, turnText };
+      }
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+  return null;
+}
+
+function hasBattleResults(text) {
+  return /Simulated battle No\.\s*\d+\s+Initial Deployment/i.test(text);
+}
+
+function hasBattleSetup(text) {
+  return /The Battle field/i.test(text);
+}
+
+async function findStoredSetupForMonth(gameDigits, letter, mmyy, sim) {
+  const ids = await listBattleIds();
+  const wanted = sim ? `AU-${gameDigits}_${letter}_${mmyy}_Sim${sim}` : null;
+  const folder = new RegExp(`^AU-${gameDigits}_${letter}_${mmyy}_Sim\\d+$`);
+  for (const id of ids) {
+    if (wanted ? id !== wanted : !folder.test(id)) {
+      continue;
+    }
+    const fileName = `${id}_Setup.txt`;
+    try {
+      const turnText = await fs.readFile(battleFile(id, fileName), 'utf8');
+      if (hasBattleSetup(turnText)) {
+        return { fileName, turnText };
+      }
+    } catch (error) {
+      if (!error || error.code !== 'ENOENT') {
+        throw error;
+      }
+    }
+  }
+  return null;
 }
 
 async function findSetupTurn(game, letter, sim) {

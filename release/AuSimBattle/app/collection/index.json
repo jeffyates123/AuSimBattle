@@ -1,0 +1,242 @@
+{
+  "folders": {
+    "101_F": {
+      "turns": [
+        "101F0609_Practice sim set up_S.txt",
+        "101F0709_BATTLE 1 H (Sean Straw) v F (Richard Payne)_R.txt",
+        "101F0709_BATTLE 4 H (Sean Straw) v F (Thomas Ernst)_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "101_H": {
+      "turns": [
+        "101H0009_S.txt",
+        "101H0709_BATTLE 2 H (Juergen Huber) v F (Richard Payne)_R.txt",
+        "101H0709_BATTLE 3 H (Juergen Huber) v F (Thomas Ernst)_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "102_F": {
+      "turns": [
+        "102F0615_Battle1_FG_S.txt",
+        "102F0715_Battle1_I_am_France_RS.txt",
+        "102F0815_Battle2_I_am_France_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "102_G": {
+      "turns": [
+        "102G0715_Battle1_I_am_Britain_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "102_P": {
+      "turns": [
+        "102P0715_Battle2_I_am_Prussia_Setup_S.txt",
+        "102P0815_Battle2_I_am_Prussia_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "102_R": {
+      "turns": [
+        "102R0709_Au102 Practice sim set up_S.txt",
+        "102R0809_102R0009Mindham_R.txt",
+        "102R0809_102R0009Payne_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "102_T": {
+      "turns": [
+        "102T0809_102T0009Mindham_R.txt",
+        "102T0809_102T0009Payne_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "117_E": {
+      "turns": [
+        "117E1013_S.txt",
+        "117E1113_RS.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "124_D": {
+      "turns": [
+        "124D0113_S.txt",
+        "124D0213_RS.txt",
+        "124D0313_R.txt",
+        "124D1012_S.txt",
+        "124D1112_RS.txt",
+        "124D1212_R.txt"
+      ],
+      "sheets": [
+        "124D0113_Sim196_RS.xlsx",
+        "124D0113_Sim196_RS_1.xlsx",
+        "124D0113_Sim196_RS_2.xlsx",
+        "124D0113_Sim196_RS_3.xlsx",
+        "124D0113_Sim196_RS_4.xlsx",
+        "124D0213_Sim201_RS.xlsx",
+        "124D1012_Sim181_RS.xlsx",
+        "124D1112_Sim185_RS.xlsx"
+      ],
+      "sheetModified": {
+        "124D0113_Sim196_RS.xlsx": 1798289921419.4348,
+        "124D0113_Sim196_RS_1.xlsx": 1798401882717.5999,
+        "124D0113_Sim196_RS_2.xlsx": 1798402314500.1335,
+        "124D0113_Sim196_RS_3.xlsx": 1798402364465.2834,
+        "124D0113_Sim196_RS_4.xlsx": 1798402468891.865,
+        "124D0213_Sim201_RS.xlsx": 1798289921419.4348,
+        "124D1012_Sim181_RS.xlsx": 1798289921419.4348,
+        "124D1112_Sim185_RS.xlsx": 1798289921435.1592
+      }
+    },
+    "124_R": {
+      "turns": [
+        "124R0212_RS.txt",
+        "124R1012_S.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "124_W": {
+      "turns": [
+        "124W0213_S.txt",
+        "124W0313_R.txt",
+        "124W1112_au124W1112 BATTLES_S.txt",
+        "124W1212_RS.txt"
+      ],
+      "sheets": [
+        "124W0213_Sim204_RS.xlsx",
+        "SIM Sheet v0.6-Duchy of Warsaw Sim 145_S.xlsx"
+      ],
+      "sheetModified": {
+        "124W0213_Sim204_RS.xlsx": 1798289921435.1592,
+        "SIM Sheet v0.6-Duchy of Warsaw Sim 145_S.xlsx": 1798289921451.7964
+      }
+    },
+    "134_P": {
+      "turns": [
+        "134P0608.pdf",
+        "134P0608.txt",
+        "134P0708.pdf"
+      ],
+      "sheets": [
+        "134P0608_Sim6_RS.xlsx"
+      ],
+      "sheetModified": {
+        "134P0608_Sim6_RS.xlsx": 1798289921453.5437
+      }
+    },
+    "136_E": {
+      "turns": [
+        "136E0109_S.txt"
+      ],
+      "sheets": [
+        "136E0109_Sim18_S.xlsx"
+      ],
+      "sheetModified": {
+        "136E0109_Sim18_S.xlsx": 1798289921456.1404
+      }
+    },
+    "136_F": {
+      "turns": [
+        "136F0109_S.txt"
+      ],
+      "sheets": [
+        "136F0109_Sim19_S.xlsx",
+        "136F0109_Sim19_S_1.xlsx",
+        "136F0109_Sim19_S_2.xlsx",
+        "136F0109_Sim19_S_3.xlsx",
+        "SIM Sheet v0.6-France Sim 19_S.xlsx"
+      ],
+      "sheetModified": {
+        "136F0109_Sim19_S.xlsx": 1798379018823.2966,
+        "136F0109_Sim19_S_1.xlsx": 1798289921458.8552,
+        "136F0109_Sim19_S_2.xlsx": 1798289921458.8552,
+        "136F0109_Sim19_S_3.xlsx": 1798391528778.6697,
+        "SIM Sheet v0.6-France Sim 19_S.xlsx": 1798289921462.5095
+      }
+    },
+    "136_H": {
+      "turns": [
+        "136H1008_S.txt",
+        "136H1108_R.txt"
+      ],
+      "sheets": [
+        "136H1008_Sim11_RS.xlsx"
+      ],
+      "sheetModified": {
+        "136H1008_Sim11_RS.xlsx": 1798289921464.9722
+      }
+    },
+    "136_N": {
+      "turns": [
+        "136N0608_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "284_G": {
+      "turns": [
+        "284G0112_Sim#5vsPaulHoward_R.txt",
+        "284G0811_Sim#1vsPaulHoward_RS.txt",
+        "284G0811_Sim#1vsPaulHoward_Turns_RS.txt",
+        "284G0911_Sim#2vsPaulHoward_R.txt",
+        "284G1111_Sim#3vsPaulHoward_RS.txt",
+        "284G1211_Sim#4vsPaulHoward_RS.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "302_R": {
+      "turns": [
+        "302R1209_302R-December 1809_S.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "306_F": {
+      "turns": [
+        "306F1208_306F-December 1808_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "306_H": {
+      "turns": [
+        "306H1108_306H-November 1808_S.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "307_F": {
+      "turns": [
+        "307F0209_307F-February 1809_R.txt"
+      ],
+      "sheets": [],
+      "sheetModified": {}
+    },
+    "348_B": {
+      "turns": [
+        "348B0009_RS.TXT",
+        "348B0009_S.TXT",
+        "348B0809_348B-August 1809_S.txt",
+        "348B0909_348B-September 1809_RS.txt",
+        "348B1009_348B-October 1809_R.txt"
+      ],
+      "sheets": [
+        "348B0809_Sim87_RS.xlsx"
+      ],
+      "sheetModified": {
+        "348B0809_Sim87_RS.xlsx": 1798289921498.4143
+      }
+    }
+  }
+}

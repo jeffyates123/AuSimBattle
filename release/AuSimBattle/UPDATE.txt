@@ -1,9 +1,12 @@
 AuSimBattle Windows package
 
+Version 0.7
+
 Run "Start AuSim.bat" to launch AuSim in Chrome.
+Save SIM writes Excel files under Austerlitz-Sim-Battle-Turns, next to Start AuSim.bat.
 
 Update steps:
 - Replace runtime, app, server, Start AuSim.bat, and UPDATE.txt with newer files.
 - Leave the data folder in place so your archived battles remain available.
 
-Launcher template size: 2054 bytes
+Launcher template size: 2986 bytes

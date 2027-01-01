@@ -253,7 +253,7 @@ export class App implements AfterViewInit {
   protected rangeOn = false;
   protected moveOn = false;
   private moveReachCacheKey = '';
-  private moveReachCache: Array<{ key: string; x: number; y: number; w: number; h: number; fill: string }> = [];
+  private moveReachCache: Array<{ key: string; d: string; width: number; round: number; color: string }> = [];
   protected tipsOn = false;
   protected cmdOn = true;
   protected errorsOn = false;
@@ -5221,13 +5221,13 @@ export class App implements AfterViewInit {
     return box ? { ...box, color: this.rangeColor(hover.kind, true) } : null;
   }
 
-  protected moveReachSquares(): Array<{ key: string; x: number; y: number; w: number; h: number; fill: string }> {
+  protected moveReachOutlines(): Array<{ key: string; d: string; width: number; round: number; color: string }> {
     const focus = this.moveFocus();
     const metrics = this.rangeMetrics();
     if (!focus || !metrics) {
       return [];
     }
-    const cacheKey = `${this.layoutRevision}:${focus.kind}:${focus.unit.id}:${focus.coord.x},${focus.coord.y}:${metrics.cellW}:${metrics.cellH}:${metrics.minX}:${metrics.minY}`;
+    const cacheKey = `${this.layoutRevision}:${focus.kind}:${focus.unit.id}:${focus.coord.x},${focus.coord.y}:${metrics.cellW}:${metrics.cellH}:${metrics.minX}:${metrics.minY}:${metrics.maxX}:${metrics.maxY}`;
     if (cacheKey === this.moveReachCacheKey) {
       return this.moveReachCache;
     }
@@ -5237,24 +5237,51 @@ export class App implements AfterViewInit {
       this.rules.getBattalionRuleByShortName(this.chipArmyName(focus.kind), focus.unit.troopCode)?.simMovement ?? null,
     );
     const squares = reachOverRounds(focus.coord.x, focus.coord.y, budget, 10, family, this.marchTerrain(), this.marchCosts(movement));
+    const covered = new Set<string>();
+    if (
+      focus.coord.x >= metrics.minX &&
+      focus.coord.x <= metrics.maxX &&
+      focus.coord.y >= metrics.minY &&
+      focus.coord.y <= metrics.maxY
+    ) {
+      covered.add(`${focus.coord.x},${focus.coord.y}`);
+    }
+    const outlines: Array<{ key: string; d: string; width: number; round: number; color: string }> = [];
+    let previous = '';
+    for (let round = 1; round <= 10; round += 1) {
+      for (const square of squares) {
+        if (
+          square.round === round &&
+          square.x >= metrics.minX &&
+          square.x <= metrics.maxX &&
+          square.y >= metrics.minY &&
+          square.y <= metrics.maxY
+        ) {
+          covered.add(`${square.x},${square.y}`);
+        }
+      }
+      const d = outlineSquares(covered, metrics);
+      if (!d || d === previous) {
+        continue;
+      }
+      previous = d;
+      outlines.push({ key: `round-${round}`, d, width: this.moveRoundStroke(round), round, color: this.moveRoundColor(round) });
+    }
     this.moveReachCacheKey = cacheKey;
-    this.moveReachCache = squares
-      .filter((square) => square.x >= metrics.minX && square.x <= metrics.maxX && square.y >= metrics.minY && square.y <= metrics.maxY)
-      .map((square) => ({
-        key: `${square.x},${square.y}`,
-        x: metrics.axis + (square.x - metrics.minX) * metrics.cellW,
-        y: metrics.axisY + (square.y - metrics.minY) * metrics.cellH,
-        w: metrics.cellW,
-        h: metrics.cellH,
-        fill: this.moveRoundFill(square.round),
-      }));
+    this.moveReachCache = outlines.reverse();
     return this.moveReachCache;
   }
 
-  private moveRoundFill(round: number): string {
+  private moveRoundStroke(round: number): number {
+    const step = Math.min(9, Math.max(0, round - 1));
+    return Number((6.4 - step * 0.58).toFixed(2));
+  }
+
+  private moveRoundColor(round: number): string {
     const step = Math.min(9, Math.max(0, round - 1)) / 9;
-    const alpha = (0.46 - step * 0.36).toFixed(2);
-    return `rgba(255, 176, 0, ${alpha})`;
+    const green = Math.round(140 + step * 90);
+    const blue = Math.round(step * 120);
+    return `rgb(255, ${green}, ${blue})`;
   }
 
   private moveFocus(): { unit: FederationUnit; kind: 'own' | 'enemy'; coord: Coordinate } | null {

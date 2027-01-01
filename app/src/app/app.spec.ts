@@ -3069,7 +3069,7 @@ describe('App', () => {
       toggleMove(): void;
       moveOn: boolean;
       showMovementPath: boolean;
-      moveReachSquares(): Array<{ fill: string }>;
+      moveReachOutlines(): Array<{ width: number; round: number; color: string }>;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([body], '124D0113.txt', { type: 'text/plain' });
@@ -3086,7 +3086,7 @@ describe('App', () => {
     fixture.detectChanges();
     expect(app.showMovementPath).toBe(false);
     expect(fixture.nativeElement.querySelector('.range-overlay line')).toBeNull();
-    expect(fixture.nativeElement.querySelector('rect.move-reach')).toBeNull();
+    expect(fixture.nativeElement.querySelector('path.move-reach')).toBeNull();
 
     const move = [...fixture.nativeElement.querySelectorAll('.map-view-modes button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Move',
@@ -3094,10 +3094,15 @@ describe('App', () => {
     move.click();
     fixture.detectChanges();
     expect(app.moveOn).toBe(true);
-    const squares = app.moveReachSquares();
-    expect(squares.length).toBeGreaterThan(8);
-    expect(squares[0].fill).not.toBe(squares[squares.length - 1].fill);
-    expect(fixture.nativeElement.querySelectorAll('rect.move-reach').length).toBe(squares.length);
+    const outlines = app.moveReachOutlines();
+    expect(outlines.length).toBeGreaterThan(1);
+    expect(outlines[0].round).toBeGreaterThan(outlines[outlines.length - 1].round);
+    expect(outlines[0].width).toBeLessThan(outlines[outlines.length - 1].width);
+    expect(outlines[0].color).not.toBe(outlines[outlines.length - 1].color);
+    expect(fixture.nativeElement.querySelectorAll('path.move-reach').length).toBe(outlines.length);
+    const round1 = fixture.nativeElement.querySelector('path.move-reach[data-round="1"]') as SVGPathElement;
+    const outer = fixture.nativeElement.querySelector(`path.move-reach[data-round="${outlines[0].round}"]`) as SVGPathElement;
+    expect(Number(round1.getAttribute('stroke-width'))).toBeGreaterThan(Number(outer.getAttribute('stroke-width')));
     expect(fixture.nativeElement.querySelector('.range-overlay line')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('path.march-unit')).toBeNull();
   });

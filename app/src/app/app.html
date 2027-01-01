@@ -489,7 +489,7 @@
                 class="mode-toggle"
                 [class.active]="moveOn"
                 [attr.aria-pressed]="moveOn"
-                title="Move shows 10 rounds of movement for the selected federation from the square it is shown on.&#10;Near squares are stronger gold. Farther rounds fade.&#10;White lines show the selected federation path to D1, D2, AD1, and AD2."
+                title="Move shows 10 rounds of movement for the selected federation from the square it is shown on.&#10;Round 1 is a thick orange line. Later rounds are thinner and paler.&#10;White lines show the selected federation path to D1, D2, AD1, and AD2."
                 (click)="toggleMove()"
               >Move</button>
               <button
@@ -848,8 +848,9 @@
           <path class="commander-influence-boundary-halo" [attr.d]="influence" fill="none" stroke="#102028" stroke-width="7" stroke-linejoin="miter" stroke-linecap="square" />
           <path class="commander-influence-boundary" [attr.d]="influence" fill="none" stroke="#00e5ff" stroke-width="3.5" stroke-linejoin="miter" stroke-linecap="square" />
         }
-        @for (square of moveReachSquares(); track square.key) {
-          <rect class="move-reach" [attr.x]="square.x" [attr.y]="square.y" [attr.width]="square.w" [attr.height]="square.h" [attr.fill]="square.fill" />
+        @for (outline of moveReachOutlines(); track outline.key) {
+          <path class="move-reach-halo" [attr.d]="outline.d" fill="none" stroke="#1a1200" [attr.stroke-width]="outline.width + 1.8" stroke-linejoin="miter" stroke-linecap="square" />
+          <path class="move-reach" [attr.data-round]="outline.round" [attr.d]="outline.d" fill="none" [attr.stroke]="outline.color" [attr.stroke-width]="outline.width" stroke-linejoin="miter" stroke-linecap="square" />
         }
         @for (border of rangeBorders(); track border.key) {
           <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />

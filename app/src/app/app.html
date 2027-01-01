@@ -307,24 +307,20 @@
     <div class="load-row">
       <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
       @if (statusMessage) {
-        <p class="order-intent" [title]="statusMessage">{{ statusMessage }}</p>
+        <p class="order-intent" (mouseenter)="showBannerInfo()" (mouseleave)="hideBannerInfo()">{{ statusMessage }}</p>
       }
       @if (loading) {
         <span class="muted">Parsing...</span>
       }
       <div class="bar-actions">
-        <button type="button" class="session-action" title="Choose a setup or replay turn. A file with both asks which one to load." (click)="queueTurnLoad(turnFile)">Load Turn</button>
-        @if (hasReplay()) {
-          <button
-            type="button"
-            class="session-action"
-            title="Open the battlefield replay"
-            (click)="openReplay()"
-          >Replay</button>
-          @if (replayTurnLabel()) {
-            <span class="muted turn-label">{{ replayTurnLabel() }}</span>
-          }
-        }
+        <button type="button" class="session-action" title="Open a setup or replay file." (click)="queueTurnLoad(turnFile)">Load Turn</button>
+        <button
+          type="button"
+          class="session-action"
+          [disabled]="!hasReplay()"
+          [title]="hasReplay() ? 'Open the replay.' : 'No replay is loaded.'"
+          (click)="openReplay()"
+        >Replay</button>
       </div>
     </div>
   }
@@ -346,20 +342,24 @@
           <div class="deploy-tabs">
             <h1 class="app-title">Austerlitz Simulated Battle Planner</h1>
           </div>
-          <p class="order-intent" [title]="orderIntentLine()">{{ orderIntentLine() }}</p>
+          <p class="order-intent" (mouseenter)="showBannerInfo()" (mouseleave)="hideBannerInfo()">{{ orderIntentLine() }}</p>
           <div class="bar-actions">
-            @if (hasReplay() && replayTurnLabel()) {
-              <span class="muted turn-label">{{ replayTurnLabel() }}</span>
-            }
             @if (loading) {
               <span class="muted">Parsing...</span>
             }
             <div class="header-actions">
               <button
                 type="button"
+                class="session-action screen-toggle"
+                [disabled]="!hasReplay()"
+                [title]="hasReplay() ? 'Open the replay.' : 'No replay is loaded.'"
+                (click)="openReplay()"
+              >Replay</button>
+              <button
+                type="button"
                 class="settings-toggle"
                 aria-label="Settings"
-                title="Settings. Esc also opens this menu."
+                title="Open Settings. Esc also opens this menu."
                 [attr.aria-expanded]="settingsMenuOpen"
                 aria-haspopup="menu"
                 (click)="toggleSettingsMenu($event)"
@@ -371,7 +371,7 @@
               @if (settingsMenuOpen) {
                 <div class="settings-menu" role="menu" aria-label="Settings">
                   <p class="settings-hint">Esc - open this menu</p>
-                  <button type="button" class="session-action" role="menuitem" title="Choose a setup or replay turn. A file with both asks which one to load." (click)="runSettingsAction('loadTurn')">Load Turn</button>
+                  <button type="button" class="session-action" role="menuitem" title="Open a setup or replay file." (click)="runSettingsAction('loadTurn')">Load Turn</button>
                   @if (selectedArmy && parsedTurn?.armies.length) {
                     <button type="button" class="session-action" role="menuitem" [disabled]="loadingSim || !header" (click)="runSettingsAction('loadSim')">
                       {{ loadingSim ? 'Loading...' : 'Load SIM' }}
@@ -481,7 +481,7 @@
                 class="mode-toggle"
                 [class.active]="rangeOn"
                 [attr.aria-pressed]="rangeOn"
-                title="Rg shows firing range.&#10;Red line: army A firing range, facing down the map.&#10;Blue line: army B firing range, facing up the map.&#10;Hover a federation to show only that federation:&#10;Light red or blue box: that federation's firing range to either side and in front.&#10;Bright squares: hidden by line of sight."
+                title="Show firing range. Hover a federation to see only that federation."
                 (click)="toggleRange()"
               >Rg</button>
               <button
@@ -489,7 +489,7 @@
                 class="mode-toggle"
                 [class.active]="moveOn"
                 [attr.aria-pressed]="moveOn"
-                title="Move shows 10 rounds of movement for the selected federation from the square it is shown on.&#10;Round 1 is a thick orange line. Later rounds are thinner and paler.&#10;White lines show the selected federation path to D1, D2, AD1, and AD2."
+                title="Show how far the selected federation can march. Click one federation first."
                 (click)="toggleMove()"
               >Move</button>
               <button
@@ -497,7 +497,7 @@
                 class="mode-toggle"
                 [class.active]="tipsOn"
                 [attr.aria-pressed]="tipsOn"
-                title="Show or hide the federation tooltip"
+                title="Show federation details when you hover a chip."
                 (click)="toggleTips()"
               >Tips</button>
               <button
@@ -505,21 +505,21 @@
                 class="mode-toggle"
                 [class.active]="cmdOn"
                 [attr.aria-pressed]="cmdOn"
-                title="Show the commander area of influence when that federation is selected"
+                title="Show the selected commander's area of influence."
                 (click)="toggleCmd()"
-              >CMD</button>
+              >Cmd</button>
               <button
                 type="button"
                 class="field-toggle"
                 [class.active]="zoomPressed()"
                 [attr.aria-pressed]="zoomPressed()"
-                [title]="isMapZoomed() ? 'Show the whole battle field' : 'Pick a rectangle to zoom into'"
+                [title]="isMapZoomed() ? 'Show the whole battle field.' : 'Click map and drag to form a rectangle to zoom into.'"
                 (click)="toggleMapZoom()"
               >Zoom</button>
               <button
                 type="button"
                 [disabled]="!canUndoOrders()"
-                title="Undo the last order change. Ctrl+Z also undoes. Ctrl+Y redoes."
+                title="Undo the last order change."
                 (click)="undoLastOrderChange()"
               >Undo</button>
               <button
@@ -527,7 +527,7 @@
                 class="mode-toggle help-toggle"
                 [class.active]="help.on()"
                 [attr.aria-pressed]="help.on()"
-                title="Show or hide order help. Click a federation to see its order."
+                title="Open order help. Click a federation to read its order."
                 (click)="toggleHelp()"
               >Help</button>
               <button
@@ -535,7 +535,7 @@
                 class="mode-toggle"
                 [class.active]="errorsOn"
                 [attr.aria-pressed]="errorsOn"
-                title="Mark federations with save errors. Hover a marked federation to read the error."
+                title="Mark federations that have save errors. Hover one to read the error."
                 (click)="toggleErrors()"
               >Err</button>
               <button
@@ -543,10 +543,17 @@
                 class="mode-toggle"
                 [class.active]="showHeightNumbers"
                 [attr.aria-pressed]="showHeightNumbers"
-                title="Show or hide the height numbers on the map"
+                [title]="showHeightNumbers ? 'Hide the height numbers on the map.' : 'Show the height numbers on the map.'"
                 (click)="toggleHeightNumbers()"
-              >Elev.</button>
+              >Num</button>
             </div>
+            @if (moveOn) {
+              <div class="move-round-picker" role="group" aria-label="Move rounds">
+                <button type="button" [class.active]="moveRounds === 3" [attr.aria-pressed]="moveRounds === 3" (click)="setMoveRounds(3)">3</button>
+                <button type="button" [class.active]="moveRounds === 5" [attr.aria-pressed]="moveRounds === 5" (click)="setMoveRounds(5)">5</button>
+                <button type="button" [class.active]="moveRounds === 10" [attr.aria-pressed]="moveRounds === 10" (click)="setMoveRounds(10)">10</button>
+              </div>
+            }
             @if (sheetPanelOpen && sheetView === 'deploy') {
             <div class="chip-display-picker deploy-chip-picker" role="radiogroup" aria-label="Deploy chip display">
               @for (mode of deployChipModes; track mode.value) {
@@ -843,6 +850,9 @@
           }
         }
       </div>
+      @if (moveHint(); as hint) {
+        <p class="move-hint">{{ hint }}</p>
+      }
       <svg class="range-overlay" [attr.viewBox]="rangeViewBox()" [attr.width]="rangeOverlayWidth()" [attr.height]="rangeOverlayHeight()" aria-hidden="true">
         @if (commanderInfluenceBoundary(); as influence) {
           <path class="commander-influence-boundary-halo" [attr.d]="influence" fill="none" stroke="#102028" stroke-width="7" stroke-linejoin="miter" stroke-linecap="square" />
@@ -851,6 +861,7 @@
         @for (outline of moveReachOutlines(); track outline.key) {
           <path class="move-reach-halo" [attr.d]="outline.d" fill="none" stroke="#1a1200" [attr.stroke-width]="outline.width + 1.8" stroke-linejoin="miter" stroke-linecap="square" />
           <path class="move-reach" [attr.data-round]="outline.round" [attr.d]="outline.d" fill="none" [attr.stroke]="outline.color" [attr.stroke-width]="outline.width" stroke-linejoin="miter" stroke-linecap="square" />
+          <text class="move-reach-label" [attr.x]="outline.labelX" [attr.y]="outline.labelY" [attr.fill]="outline.color" text-anchor="end">{{ outline.round }}</text>
         }
         @for (border of rangeBorders(); track border.key) {
           <path [attr.d]="border.d" fill="none" [attr.stroke]="border.color" stroke-width="5" stroke-linejoin="miter" stroke-linecap="square" />
@@ -883,5 +894,10 @@
 
   @if (help.on()) {
     <app-order-help-panel [view]="helpView()" />
+  }
+  @if (bannerInfoOpen && bannerInfoText()) {
+    <div class="banner-info-backdrop">
+      <p class="banner-info-modal" role="tooltip">{{ bannerInfoText() }}</p>
+    </div>
   }
 </main>

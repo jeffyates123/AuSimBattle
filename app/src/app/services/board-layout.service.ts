@@ -46,7 +46,7 @@ export class BoardLayoutService {
       width -= 22;
     }
     if (shell?.classList.contains('help-open')) {
-      width -= 332;
+      width -= 252;
     }
     return Math.max(16, (width - 22 - 2) / columns);
   }

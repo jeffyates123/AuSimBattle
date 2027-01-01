@@ -26,7 +26,7 @@ import { OrderHelpView } from './services/order-help';
       right: 12px;
       bottom: 56px;
       z-index: 22;
-      width: 320px;
+      width: 240px;
     }
 
     :host-context(.app-shell.help-open) {
@@ -72,6 +72,41 @@ import { OrderHelpView } from './services/order-help';
     .order-help p {
       margin: 0;
       line-height: 1.4;
+    }
+
+    @media (max-width: 1554px) {
+      .order-help {
+        padding: 10px 12px;
+        font-size: 12px;
+      }
+
+      .order-help h2 {
+        font-size: 14px;
+      }
+
+      .order-help h3 {
+        font-size: 13px;
+      }
+
+      .order-help h4 {
+        margin-top: 8px;
+        font-size: 12px;
+      }
+    }
+
+    @media (max-width: 1100px) {
+      .order-help {
+        font-size: 11px;
+      }
+
+      .order-help h2 {
+        font-size: 13px;
+      }
+
+      .order-help h3,
+      .order-help h4 {
+        font-size: 11px;
+      }
     }
   `,
 })

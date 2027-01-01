@@ -22,6 +22,17 @@ app-replay .app-shell.full-width .map {
 
 app-replay .load-row {
   margin: 0 0 8px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+app-replay .app-title {
+  min-width: 0;
+  flex: 1 1 auto;
+  white-space: normal;
+  overflow: visible;
+  padding-left: 4px;
 }
 
 app-replay .turn-label {
@@ -45,6 +56,24 @@ app-replay .turn-label {
 
 .replay-modes {
   position: relative;
+  flex-wrap: wrap;
+}
+
+.replay-modes .map-view-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.replay-modes .map-view-modes button {
+  width: auto;
+  min-width: 48px;
+  padding: 6px 8px;
+}
+
+.replay-modes .combat-toggle {
+  min-width: 92px;
 }
 
 .replay-modes button,
@@ -61,12 +90,8 @@ app-replay .turn-label {
 }
 
 .replay-hold {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
   white-space: nowrap;
   font-weight: 700;
-  pointer-events: none;
 }
 
 .replay-transport input[type='range'] {
@@ -110,10 +135,25 @@ app-replay .turn-label {
   position: absolute;
   left: 0;
   top: 0;
-  width: calc(var(--axis-w) + 45 * var(--cell-w) + 2px);
-  height: calc(41 * var(--cell-h) + 2px);
+  width: calc(var(--axis-w) + var(--cols, 45) * var(--cell-w) + 2px);
+  height: calc((var(--rows, 40) + 1) * var(--cell-h) + 2px);
   pointer-events: none;
   z-index: 3;
+}
+
+app-replay .move-hint {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  z-index: 4;
+  margin: 0;
+  padding: 2px 8px;
+  transform: translateX(-50%);
+  color: #1b1404;
+  background: #c9a227;
+  font-size: 12px;
+  font-weight: 700;
+  pointer-events: none;
 }
 
 app-replay .glyph.terrain {

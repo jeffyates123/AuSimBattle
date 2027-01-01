@@ -178,6 +178,7 @@ export class App implements AfterViewInit {
     return true;
   }
   protected statusMessage = '';
+  protected bannerInfoOpen = false;
   protected warningMessage: string | null = null;
   protected sheetView: 'header' | 'deploy' | 'plan' = 'header';
   protected sheetPanelOpen = true;
@@ -217,10 +218,12 @@ export class App implements AfterViewInit {
     { keys: 'A', does: 'Select Army A.' },
     { keys: 'B', does: 'Select Army B.' },
     { keys: 'H', does: 'Toggle Hide, the same as the Hide button.' },
-    { keys: 'C', does: 'Toggle CMD, the same as the CMD button.' },
-    { keys: 'R', does: 'Toggle Rg, firing range only, the same as the Rg button.' },
-    { keys: 'M', does: 'Toggle Move, 10 rounds of movement for the selected federation, the same as the Move button.' },
+    { keys: 'C', does: 'Toggle Cmd, the same as the Cmd button.' },
+    { keys: 'R', does: 'Toggle Rg, firing range only, the same as the Rg button. Turns Move off.' },
+    { keys: 'M', does: 'Toggle Move for the selected federation, the same as the Move button. Turns Rg off.' },
     { keys: 'E', does: 'Toggle Err, the same as the Err button.' },
+    { keys: 'N', does: 'Toggle Num, the same as the Num button.' },
+    { keys: 'Z', does: 'Toggle Zoom, the same as the Zoom button.' },
     { keys: 'Ctrl+Z', does: 'Undo the last order change.' },
     { keys: 'Ctrl+Y', does: 'Redo the last undo.' },
     { keys: 'Ctrl+S', does: 'Save the current SIM sheet.' },
@@ -252,8 +255,9 @@ export class App implements AfterViewInit {
   protected chipDisplayMode: (typeof this.chipDisplayModes)[number]['value'] = 'shortName';
   protected rangeOn = false;
   protected moveOn = false;
+  protected moveRounds = 10;
   private moveReachCacheKey = '';
-  private moveReachCache: Array<{ key: string; d: string; width: number; round: number; color: string }> = [];
+  private moveReachCache: Array<{ key: string; d: string; width: number; round: number; color: string; labelX: number; labelY: number }> = [];
   protected tipsOn = false;
   protected cmdOn = true;
   protected errorsOn = false;
@@ -317,6 +321,8 @@ export class App implements AfterViewInit {
   private zoomWindowRect: SetupZone | null = null;
   private zoomAnchor: Coordinate | null = null;
   private zoomHover: Coordinate | null = null;
+  private zoomDragMoved = false;
+  private zoomSkipClick = false;
   protected fedsHidden = false;
   protected awaitingEntrenchment = false;
   protected entrenchmentWarning: string | null = null;
@@ -551,10 +557,6 @@ export class App implements AfterViewInit {
     return this.replayHandoff.hasResults();
   }
 
-  protected replayTurnLabel(): string {
-    return turnDisplayLabel(this.replayHandoff.resultsFileName, this.replayHandoff.resultsText ?? '');
-  }
-
   protected setupTurnLabel(): string {
     return turnDisplayLabel(this.replayHandoff.setupFileName, this.replayHandoff.setupText ?? this.loadedTurnText ?? '');
   }
@@ -774,9 +776,16 @@ export class App implements AfterViewInit {
       return;
     }
     if (this.zoomPicking) {
+      if (this.zoomSkipClick) {
+        this.zoomSkipClick = false;
+        return;
+      }
       const unit = this.federationUnit(unitId, kind);
       const coord = unit ? (kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit)) : null;
       if (coord) {
+        if (this.zoomAnchor && this.sameCell(this.zoomAnchor, coord) && !this.zoomDragMoved) {
+          return;
+        }
         this.pickZoomCorner(coord.x, coord.y);
       }
       return;
@@ -1423,8 +1432,11 @@ export class App implements AfterViewInit {
     if (this.beginPasteBox(event, x, y)) {
       return;
     }
+    if (this.zoomPicking) {
+      this.startZoomDrag(x, y);
+      return;
+    }
     if (
-      this.zoomPicking ||
       this.mapPaint ||
       this.followPick ||
       this.awaitingEntrenchment ||
@@ -1446,6 +1458,14 @@ export class App implements AfterViewInit {
 
   protected onChipMouseDown(event: MouseEvent, unitId?: number, kind?: 'own' | 'enemy'): void {
     event.stopPropagation();
+    if (this.zoomPicking && unitId !== undefined && kind && event.button === 0) {
+      const unit = this.federationUnit(unitId, kind);
+      const coord = unit ? (kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit)) : null;
+      if (coord) {
+        this.startZoomDrag(coord.x, coord.y);
+      }
+      return;
+    }
     if (unitId === undefined || kind !== 'own' || event.button !== 0) {
       return;
     }
@@ -1479,6 +1499,9 @@ export class App implements AfterViewInit {
 
   @HostListener('document:mouseup', ['$event'])
   protected onDocumentMouseUp(event?: MouseEvent): void {
+    if (this.finishZoomDrag()) {
+      return;
+    }
     if (this.chipPointerDrag?.moved) {
       this.finishChipPointerDrag(event);
       return;
@@ -1523,6 +1546,7 @@ export class App implements AfterViewInit {
     this.onMapSelectPreviewMove(event, x, y);
     if (this.zoomPicking && this.zoomAnchor && this.onMap(x, y) && !this.sameCell(this.zoomHover, { x, y })) {
       this.zoomHover = { x, y };
+      this.zoomDragMoved = true;
       this.changeDetector.markForCheck();
     }
   }
@@ -2202,6 +2226,13 @@ export class App implements AfterViewInit {
       return;
     }
     if (this.zoomPicking) {
+      if (this.zoomSkipClick) {
+        this.zoomSkipClick = false;
+        return;
+      }
+      if (this.zoomAnchor && this.sameCell(this.zoomAnchor, { x, y }) && !this.zoomDragMoved) {
+        return;
+      }
       this.pickZoomCorner(x, y);
       return;
     }
@@ -3576,12 +3607,9 @@ export class App implements AfterViewInit {
 
   protected hideFedsTitle(): string {
     if (this.fedsHidden) {
-      return 'Show federations on the battle field';
+      return 'Show federations on the map.';
     }
-    if (!this.showHeightNumbers) {
-      return 'Hide federations to see the terrain. Height numbers stay off until Settings turns them on.';
-    }
-    return 'Hide federations to see the terrain';
+    return 'Hide federations so you can see the terrain.';
   }
 
   protected chipModeFullName(): string {
@@ -4845,11 +4873,33 @@ export class App implements AfterViewInit {
     this.zoomPicking = true;
     this.zoomAnchor = null;
     this.zoomHover = null;
-    this.statusMessage = 'Click one corner of the area to zoom into, then click the other corner.';
+    this.statusMessage = 'Click map and drag to form a rectangle to zoom into.';
   }
 
   protected zoomPressed(): boolean {
     return this.zoomPicking || this.isMapZoomed();
+  }
+
+  private startZoomDrag(x: number, y: number): void {
+    if (!this.onMap(x, y)) {
+      return;
+    }
+    this.zoomDragMoved = false;
+    if (!this.zoomAnchor) {
+      this.zoomAnchor = { x, y };
+      this.zoomHover = { x, y };
+      this.statusMessage = 'Drag to the other corner, or click it.';
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  private finishZoomDrag(): boolean {
+    if (!this.zoomPicking || !this.zoomAnchor || !this.zoomDragMoved || !this.zoomHover) {
+      return false;
+    }
+    this.zoomSkipClick = true;
+    this.pickZoomCorner(this.zoomHover.x, this.zoomHover.y);
+    return true;
   }
 
   private pickZoomCorner(x: number, y: number): void {
@@ -4881,6 +4931,7 @@ export class App implements AfterViewInit {
     this.zoomPicking = false;
     this.zoomAnchor = null;
     this.zoomHover = null;
+    this.zoomDragMoved = false;
   }
 
   private clearZoom(): void {
@@ -4898,14 +4949,39 @@ export class App implements AfterViewInit {
 
   protected toggleRange(): void {
     this.rangeOn = !this.rangeOn;
+    if (this.rangeOn) {
+      this.moveOn = false;
+    }
   }
 
   protected toggleMove(): void {
     this.moveOn = !this.moveOn;
+    if (this.moveOn) {
+      this.rangeOn = false;
+    }
     if (this.moveOn && !this.moveFocus()) {
-      this.statusMessage = 'Click one federation to show 10 rounds of movement.';
+      this.statusMessage = this.moveHint() || 'Click one federation to show movement.';
     }
     this.changeDetector.markForCheck();
+  }
+
+  protected setMoveRounds(rounds: 3 | 5 | 10): void {
+    this.moveRounds = rounds;
+    this.moveReachCacheKey = '';
+    this.changeDetector.markForCheck();
+  }
+
+  protected moveHint(): string {
+    if (!this.moveOn) {
+      return '';
+    }
+    if (this.selectedMapFederations.length > 1) {
+      return 'Select one federation';
+    }
+    if (!this.moveFocus()) {
+      return 'Click one federation';
+    }
+    return '';
   }
 
   protected toggleTips(): void {
@@ -5221,13 +5297,13 @@ export class App implements AfterViewInit {
     return box ? { ...box, color: this.rangeColor(hover.kind, true) } : null;
   }
 
-  protected moveReachOutlines(): Array<{ key: string; d: string; width: number; round: number; color: string }> {
+  protected moveReachOutlines(): Array<{ key: string; d: string; width: number; round: number; color: string; labelX: number; labelY: number }> {
     const focus = this.moveFocus();
     const metrics = this.rangeMetrics();
     if (!focus || !metrics) {
       return [];
     }
-    const cacheKey = `${this.layoutRevision}:${focus.kind}:${focus.unit.id}:${focus.coord.x},${focus.coord.y}:${metrics.cellW}:${metrics.cellH}:${metrics.minX}:${metrics.minY}:${metrics.maxX}:${metrics.maxY}`;
+    const cacheKey = `${this.layoutRevision}:${this.moveRounds}:${focus.kind}:${focus.unit.id}:${focus.coord.x},${focus.coord.y}:${metrics.cellW}:${metrics.cellH}:${metrics.minX}:${metrics.minY}:${metrics.maxX}:${metrics.maxY}`;
     if (cacheKey === this.moveReachCacheKey) {
       return this.moveReachCache;
     }
@@ -5236,7 +5312,7 @@ export class App implements AfterViewInit {
     const budget = marchBudget(
       this.rules.getBattalionRuleByShortName(this.chipArmyName(focus.kind), focus.unit.troopCode)?.simMovement ?? null,
     );
-    const squares = reachOverRounds(focus.coord.x, focus.coord.y, budget, 10, family, this.marchTerrain(), this.marchCosts(movement));
+    const squares = reachOverRounds(focus.coord.x, focus.coord.y, budget, this.moveRounds, family, this.marchTerrain(), this.marchCosts(movement));
     const covered = new Set<string>();
     if (
       focus.coord.x >= metrics.minX &&
@@ -5246,9 +5322,9 @@ export class App implements AfterViewInit {
     ) {
       covered.add(`${focus.coord.x},${focus.coord.y}`);
     }
-    const outlines: Array<{ key: string; d: string; width: number; round: number; color: string }> = [];
+    const outlines: Array<{ key: string; d: string; width: number; round: number; color: string; labelX: number; labelY: number }> = [];
     let previous = '';
-    for (let round = 1; round <= 10; round += 1) {
+    for (let round = 1; round <= this.moveRounds; round += 1) {
       for (const square of squares) {
         if (
           square.round === round &&
@@ -5265,20 +5341,50 @@ export class App implements AfterViewInit {
         continue;
       }
       previous = d;
-      outlines.push({ key: `round-${round}`, d, width: this.moveRoundStroke(round), round, color: this.moveRoundColor(round) });
+      const label = this.moveRoundLabel(covered, metrics);
+      outlines.push({
+        key: `round-${round}`,
+        d,
+        width: this.moveRoundStroke(round),
+        round,
+        color: this.moveRoundColor(round),
+        labelX: label.x,
+        labelY: label.y,
+      });
     }
     this.moveReachCacheKey = cacheKey;
     this.moveReachCache = outlines.reverse();
     return this.moveReachCache;
   }
 
+  private moveRoundLabel(
+    covered: Set<string>,
+    metrics: { cellW: number; cellH: number; axis: number; axisY: number; minX: number; minY: number },
+  ): { x: number; y: number } {
+    let bestX = metrics.minX;
+    let bestY = metrics.minY;
+    for (const key of covered) {
+      const [x, y] = key.split(',').map(Number);
+      if (y > bestY || (y === bestY && x > bestX)) {
+        bestX = x;
+        bestY = y;
+      }
+    }
+    return {
+      x: metrics.axis + (bestX - metrics.minX) * metrics.cellW + metrics.cellW - 3,
+      y: metrics.axisY + (bestY - metrics.minY) * metrics.cellH + metrics.cellH - 3,
+    };
+  }
+
   private moveRoundStroke(round: number): number {
-    const step = Math.min(9, Math.max(0, round - 1));
-    return Number((6.4 - step * 0.58).toFixed(2));
+    const last = Math.max(1, this.moveRounds - 1);
+    const step = Math.min(last, Math.max(0, round - 1)) / last;
+    return Number((6.4 - step * 5.22).toFixed(2));
   }
 
   private moveRoundColor(round: number): string {
-    const step = Math.min(9, Math.max(0, round - 1)) / 9;
+    const last = Math.max(1, this.moveRounds - 1);
+    const step = Math.min(last, Math.max(0, round - 1)) / last;
     const green = Math.round(140 + step * 90);
     const blue = Math.round(step * 120);
     return `rgb(255, ${green}, ${blue})`;
@@ -6757,6 +6863,26 @@ export class App implements AfterViewInit {
     this.changeDetector.markForCheck();
   }
 
+  protected bannerInfoText(): string {
+    if (this.parsedTurn && this.header) {
+      return this.orderIntentLine();
+    }
+    return this.statusMessage;
+  }
+
+  protected showBannerInfo(): void {
+    if (!this.bannerInfoText()) {
+      return;
+    }
+    this.bannerInfoOpen = true;
+    this.changeDetector.markForCheck();
+  }
+
+  protected hideBannerInfo(): void {
+    this.bannerInfoOpen = false;
+    this.changeDetector.markForCheck();
+  }
+
   protected orderIntentLine(): string {
     const inspect = this.squareInspectLine();
     if (inspect) {
@@ -7342,7 +7468,11 @@ export class App implements AfterViewInit {
     const kind = this.highlightedFederationKind;
     const unit = this.federationUnit(id, kind);
     const row = kind === 'own' ? this.orderRowFor(id) : this.enemyOrderRowFor(id);
-    const start = unit ? (kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit)) : null;
+    const shown = unit ? (kind === 'own' ? this.displayedOwnCoordinate(unit) : this.displayedEnemyCoordinate(unit)) : null;
+    const start =
+      unit && kind === 'own'
+        ? (this.viewedCoordinate(unit, 'start', 'own') ?? shown)
+        : shown;
     if (!row || !start) {
       return [];
     }
@@ -8887,7 +9017,7 @@ export class App implements AfterViewInit {
 
   private applyToggleKey(event: KeyboardEvent): boolean {
     const key = event.key.toLowerCase();
-    if (key !== 'h' && key !== 'c' && key !== 'r' && key !== 'm' && key !== 'e') {
+    if (key !== 'h' && key !== 'c' && key !== 'r' && key !== 'm' && key !== 'e' && key !== 'n' && key !== 'z') {
       return false;
     }
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) {
@@ -8912,6 +9042,10 @@ export class App implements AfterViewInit {
       this.toggleRange();
     } else if (key === 'm') {
       this.toggleMove();
+    } else if (key === 'z') {
+      this.toggleMapZoom();
+    } else if (key === 'n') {
+      this.toggleHeightNumbers();
     } else {
       this.toggleErrors();
     }

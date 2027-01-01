@@ -179,7 +179,7 @@ describe('App', () => {
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Err',
     ) as HTMLButtonElement;
     const cmd = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'CMD',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Cmd',
     ) as HTMLButtonElement;
     const tips = [...fixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips',
@@ -409,7 +409,7 @@ describe('App', () => {
     expect(Number(viewBox.split(' ')[3])).toBe(cellH * 41 + 2);
 
     const cmd = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'CMD',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Cmd',
     ) as HTMLButtonElement;
     expect(cmd).toBeTruthy();
     expect(cmd.getAttribute('aria-pressed')).toBe('true');
@@ -1274,7 +1274,11 @@ describe('App', () => {
     expect(labels).toContain('Load Turn');
     expect(labels).not.toContain('Load Setup');
     expect(labels).not.toContain('Load Replay');
-    expect(labels).not.toContain('Replay');
+    expect(labels).toContain('Replay');
+    const emptyReplay = [...compiled.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Replay',
+    ) as HTMLButtonElement;
+    expect(emptyReplay.disabled).toBe(true);
     expect(labels).not.toContain('Help');
     expect(compiled.querySelector('.session-bar')).toBeNull();
   });
@@ -2260,11 +2264,10 @@ describe('App', () => {
 
     expect(findTurn).toHaveBeenCalledWith('124D0213', 196);
     expect(app.hasReplay()).toBe(true);
-    const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Replay',
-    ) as HTMLButtonElement;
-    expect(replaySwitch).toBeFalsy();
-    expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).toContain('124 D Feb 1813');
+    const replaySwitch = fixture.nativeElement.querySelector('.header-actions .screen-toggle') as HTMLButtonElement;
+    expect(replaySwitch?.textContent?.trim()).toBe('Replay');
+    expect(replaySwitch.disabled).toBe(false);
+    expect(fixture.nativeElement.querySelector('.deploy-heading .bar-actions')?.textContent).not.toContain('124 D Feb 1813');
     expect(fixture.nativeElement.querySelector('.header-actions')?.textContent).not.toContain('124 D Feb 1813');
     (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
@@ -2298,14 +2301,15 @@ describe('App', () => {
     };
     expect(replay.battle?.battleNo).toBe(196);
     replayFixture.detectChanges();
-    expect(replayFixture.nativeElement.querySelector('.replay-modes .replay-hold')?.textContent).toMatch(/Army A: Hold \d\/3, Taken \d\/3/);
-    expect(replayFixture.nativeElement.querySelector('.replay-transport')?.textContent).not.toContain('Hold');
+    expect(replayFixture.nativeElement.querySelector('.replay-transport .replay-hold')?.textContent).toMatch(/Army A: Hold \d\/3, Taken \d\/3/);
+    expect(replayFixture.nativeElement.querySelector('.replay-modes')?.textContent).not.toContain('Hold');
     expect(replayFixture.nativeElement.textContent).not.toContain('Army B:');
     expect(replayFixture.nativeElement.textContent).not.toContain('Hold B');
     const setupSwitch = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Setup',
     ) as HTMLButtonElement;
     expect(setupSwitch).toBeTruthy();
+    expect(setupSwitch.disabled).toBe(false);
     expect(replayFixture.nativeElement.textContent).toContain('124 D Jan 1813');
     expect(replayFixture.nativeElement.textContent).not.toContain('124D0113.txt');
     const replayLayout = [...replayFixture.nativeElement.querySelectorAll('button')].find((button) => {
@@ -2338,11 +2342,15 @@ describe('App', () => {
     tips.click();
     replayFixture.detectChanges();
     expect(replayFixture.nativeElement.querySelector('.unit-tip')).toBeTruthy();
-    const replayRange = [...replayFixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'RG',
+    const replayMove = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Move',
     ) as HTMLButtonElement;
+    const replayRange = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Rg',
+    ) as HTMLButtonElement;
+    expect(replayMove).toBeTruthy();
     expect(replayRange).toBeTruthy();
-    replayRange.click();
+    replayMove.click();
     replayFixture.detectChanges();
     expect(replayFixture.nativeElement.querySelector('path.march-unit')).toBeTruthy();
     expect(replayFixture.nativeElement.querySelector('path.march-army')).toBeNull();
@@ -2353,9 +2361,15 @@ describe('App', () => {
     const initialArmyMarch = [...replayFixture.nativeElement.querySelectorAll('path.march-army')]
       .map((path) => (path as SVGPathElement).getAttribute('d'))
       .join('|');
-    expect(replayRange.title).toContain('Solid gold line');
-    expect(replayRange.title).toContain('Dashed orange line');
-    expect(replayRange.title).toContain('Bright squares');
+    expect(replayMove.title).toContain('how far each army can march');
+    expect(replayRange.title).toContain('Show firing range');
+    replayRange.click();
+    replayFixture.detectChanges();
+    expect(replayMove.classList.contains('active')).toBe(false);
+    expect(replayRange.classList.contains('active')).toBe(true);
+    expect(replayFixture.nativeElement.querySelector('path.march-army')).toBeNull();
+    replayMove.click();
+    replayFixture.detectChanges();
     expect(replayFixture.nativeElement.querySelector('.order-help')).toBeNull();
     const help = [...replayFixture.nativeElement.querySelectorAll('button')].find(
       (button) => (button as HTMLButtonElement).textContent?.trim() === 'Help',
@@ -2393,7 +2407,7 @@ describe('App', () => {
     expect(laterArmyMarch).not.toBe(initialArmyMarch);
     replayView.hoverUnit(moved!.later, new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
     const range = [...replayFixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'RG',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Rg',
     ) as HTMLButtonElement;
     if (!range.classList.contains('active')) {
       range.click();
@@ -2414,15 +2428,18 @@ describe('App', () => {
     ) as HTMLButtonElement;
     expect(pathToggle).toBeTruthy();
     expect(pathToggle.classList.contains('active')).toBe(false);
+    (replayFixture.componentInstance as unknown as { clearHover(): void; helpUnit: unknown }).clearHover();
+    (replayFixture.componentInstance as unknown as { helpUnit: unknown }).helpUnit = null;
+    pathToggle.click();
+    replayFixture.detectChanges();
+    expect(replayFixture.nativeElement.querySelector('.move-hint')?.textContent).toContain('Click a federation');
     (replayFixture.componentInstance as unknown as { clickUnit(unit: { side: string; id: number; x: number; y: number }): void }).clickUnit(
       moved!.later,
     );
     replayFixture.detectChanges();
-    expect(replayFixture.nativeElement.querySelector('polyline.unit-path')).toBeNull();
-    pathToggle.click();
-    replayFixture.detectChanges();
     expect(pathToggle.classList.contains('active')).toBe(true);
     expect(replayFixture.nativeElement.querySelector('polyline.unit-path')).toBeTruthy();
+    expect(replayFixture.nativeElement.querySelector('.move-hint')).toBeNull();
     expect(localStorage.getItem('ausim.show-movement-path')).toBe('on');
     pathToggle.click();
     replayFixture.detectChanges();
@@ -2436,6 +2453,37 @@ describe('App', () => {
     expect(replayOn.showHeightNumbers).toBe(true);
     expect(replayOn.cellLabel({ feature: 'open', height: 3, token: '.3' })).toBe('3');
     expect(replayOn.cellLabel({ feature: 'woods', height: 6, token: 'W6' })).toBe('W6');
+    const elev = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Num',
+    ) as HTMLButtonElement;
+    expect(elev).toBeTruthy();
+    const zoom = [...replayFixture.nativeElement.querySelectorAll('button')].find(
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Zoom',
+    ) as HTMLButtonElement;
+    expect(zoom).toBeTruthy();
+    const replayZoom = replayFixture.componentInstance as unknown as {
+      toggleMapZoom(): void;
+      onCellClick(x: number, y: number): void;
+      visibleRows(): unknown[];
+      visibleColumns(): number[];
+      onReplayKey(event: KeyboardEvent): void;
+      frameIndex: number;
+    };
+    replayZoom.toggleMapZoom();
+    replayZoom.onCellClick(12, 4);
+    replayZoom.onCellClick(16, 8);
+    expect(replayZoom.visibleRows().length).toBe(5);
+    expect(replayZoom.visibleColumns()).toEqual([12, 13, 14, 15, 16]);
+    replayZoom.toggleMapZoom();
+    expect(replayZoom.visibleRows().length).toBe(40);
+    (replayFixture.componentInstance as unknown as { setFrame(index: number): void }).setFrame(0);
+    replayZoom.onReplayKey(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    expect(replayZoom.frameIndex).toBe(1);
+    replayZoom.onReplayKey(new KeyboardEvent('keydown', { key: 'z' }));
+    expect((replayFixture.componentInstance as unknown as { zoomPressed(): boolean }).zoomPressed()).toBe(true);
+    const heightNumbersBefore = (replayFixture.componentInstance as unknown as { showHeightNumbers: boolean }).showHeightNumbers;
+    replayZoom.onReplayKey(new KeyboardEvent('keydown', { key: 'n' }));
+    expect((replayFixture.componentInstance as unknown as { showHeightNumbers: boolean }).showHeightNumbers).toBe(!heightNumbersBefore);
   }, 15000);
 
   it('keeps the replay switch greyed out when the next results turn is missing', async () => {
@@ -2451,10 +2499,9 @@ describe('App', () => {
     fixture.detectChanges();
     expect(app.parsedTurn).toBeTruthy();
     expect(app.hasReplay()).toBe(false);
-    const replaySwitch = [...fixture.nativeElement.querySelectorAll('button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Replay',
-    );
-    expect(replaySwitch).toBeUndefined();
+    const replaySwitch = fixture.nativeElement.querySelector('.header-actions .screen-toggle') as HTMLButtonElement;
+    expect(replaySwitch?.textContent?.trim()).toBe('Replay');
+    expect(replaySwitch.disabled).toBe(true);
   });
 
   it('keeps an opponent planner placement and fills the rest from the replay', async () => {
@@ -2765,9 +2812,9 @@ describe('App', () => {
     expect(labels).not.toContain('Sh');
     expect(labels).toContain('Rg');
     expect(labels).toContain('Move');
-    expect(labels).toContain('Elev.');
+    expect(labels).toContain('Num');
     expect(labels).toContain('Tips');
-    expect(labels).toContain('CMD');
+    expect(labels).toContain('Cmd');
     expect(labels).toContain('Err');
     expect(labels).not.toContain('Fd Range');
     expect(labels).not.toContain('March');
@@ -2832,9 +2879,8 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.range-overlay path')).toBeTruthy();
     app.hoverFed(unit, 'own', new MouseEvent('mouseenter', { clientX: 40, clientY: 40 }));
     fixture.detectChanges();
-    expect(range.title).toContain('Bright squares');
-    expect(range.title).not.toContain('Solid gold line');
-    expect(range.title).not.toContain('Dashed orange line');
+    expect(range.title).toContain('Show firing range');
+    expect(range.title).not.toContain('march');
 
     const tips = [...fixture.nativeElement.querySelectorAll('button')].find((button) => (button as HTMLButtonElement).textContent?.trim() === 'Tips') as HTMLButtonElement;
     tips.click();
@@ -2848,7 +2894,8 @@ describe('App', () => {
     fixture.detectChanges();
     expect(zoom.classList.contains('active')).toBe(true);
     expect(zoom.getAttribute('aria-pressed')).toBe('true');
-    expect(app.statusMessage).toContain('Click one corner');
+    expect(app.statusMessage).toContain('drag to form a rectangle');
+    expect(zoom.title).toContain('Click map and drag to form a rectangle to zoom into');
     app.onCellClick(click, 11, 1);
     app.onCellClick(click, 13, 3);
     fixture.detectChanges();
@@ -2858,6 +2905,16 @@ describe('App', () => {
     fixture.detectChanges();
     expect(zoom.classList.contains('active')).toBe(false);
     expect(app.visibleRows().length).toBe(40);
+    (fixture.componentInstance as unknown as { onDeployPreviewKey(event: KeyboardEvent): void }).onDeployPreviewKey(
+      new KeyboardEvent('keydown', { key: 'z' }),
+    );
+    fixture.detectChanges();
+    expect(zoom.classList.contains('active')).toBe(true);
+    (fixture.componentInstance as unknown as { onDeployPreviewKey(event: KeyboardEvent): void }).onDeployPreviewKey(
+      new KeyboardEvent('keydown', { key: 'z' }),
+    );
+    fixture.detectChanges();
+    expect(zoom.classList.contains('active')).toBe(false);
 
     (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
@@ -2934,6 +2991,13 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.deploy-heading .order-intent')?.textContent).toContain('Type');
     expect(fixture.nativeElement.querySelector('.map-heading .order-intent')).toBeNull();
     expect(fixture.nativeElement.querySelector('.map.panel > .order-intent')).toBeNull();
+    const bannerInfo = fixture.nativeElement.querySelector('.deploy-heading .order-intent') as HTMLElement;
+    bannerInfo.dispatchEvent(new MouseEvent('mouseenter'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.banner-info-modal')?.textContent).toContain('Type');
+    bannerInfo.dispatchEvent(new MouseEvent('mouseleave'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.banner-info-modal')).toBeNull();
   });
 
   it('opens the settings menu from the gear or Escape', async () => {
@@ -2949,7 +3013,7 @@ describe('App', () => {
     app.onArmySelected('Army A');
     fixture.detectChanges();
 
-    expect(fixture.nativeElement.querySelector('.header-actions .session-action')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.header-actions .screen-toggle')?.textContent?.trim()).toBe('Replay');
     expect(fixture.nativeElement.querySelector('.settings-menu')).toBeNull();
     (fixture.nativeElement.querySelector('.settings-toggle') as HTMLButtonElement).click();
     fixture.detectChanges();
@@ -3047,7 +3111,7 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.settings-menu')?.textContent).toContain('Height numbers On');
 
     const elev = [...fixture.nativeElement.querySelectorAll('.map-view-modes button')].find(
-      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Elev.',
+      (button) => (button as HTMLButtonElement).textContent?.trim() === 'Num',
     ) as HTMLButtonElement;
     expect(elev.getAttribute('aria-pressed')).toBe('true');
     elev.click();
@@ -3070,6 +3134,10 @@ describe('App', () => {
       moveOn: boolean;
       showMovementPath: boolean;
       moveReachOutlines(): Array<{ width: number; round: number; color: string }>;
+      setMoveRounds(rounds: 3 | 5 | 10): void;
+      destOverlay(): Array<{ x1: number; y1: number; x2: number; y2: number }>;
+      toggleRange(): void;
+      rangeOn: boolean;
     };
     const body = readFileSync(resolve(process.cwd(), '../124D0113.txt'), 'utf8');
     const file = new File([body], '124D0113.txt', { type: 'text/plain' });
@@ -3105,6 +3173,15 @@ describe('App', () => {
     expect(Number(round1.getAttribute('stroke-width'))).toBeGreaterThan(Number(outer.getAttribute('stroke-width')));
     expect(fixture.nativeElement.querySelector('.range-overlay line')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('path.march-unit')).toBeNull();
+    expect(fixture.nativeElement.querySelectorAll('text.move-reach-label').length).toBe(outlines.length);
+    const path = app.destOverlay()[0];
+    expect(path.x1 !== path.x2 || path.y1 !== path.y2).toBe(true);
+    app.setMoveRounds(3);
+    fixture.detectChanges();
+    expect(app.moveReachOutlines().every((outline) => outline.round <= 3)).toBe(true);
+    app.toggleRange();
+    expect(app.rangeOn).toBe(true);
+    expect(app.moveOn).toBe(false);
   });
 
   it('toggles the selected federation movement path from Settings', async () => {
@@ -3308,6 +3385,8 @@ describe('App', () => {
     expect(dialog.textContent).toContain('Ctrl+Z');
     expect(dialog.textContent).toContain('Right-click');
     expect(dialog.textContent).toContain('F10');
+    expect(dialog.textContent).toContain('Toggle Zoom');
+    expect(dialog.textContent).toContain('Toggle Num');
     expect(dialog.textContent).toContain('Backspace');
     expect(dialog.textContent).toContain('Click');
     expect(dialog.textContent).toContain('Drag');
@@ -4399,7 +4478,7 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.order-intent')?.textContent).toContain('Moved 3 federations.');
   });
 
-  it('toggles hide, command, range, and order errors with H C R and E', async () => {
+  it('toggles hide, command, range, order errors, and height numbers with H C R E and N', async () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance as unknown as {
       onTurnFileSelected(event: Event): Promise<void>;
@@ -4458,6 +4537,12 @@ describe('App', () => {
     expect(app.tipsOn).toBe(false);
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'e' }));
     expect(app.errorsOn).toBe(false);
+
+    const heightNumbersBefore = (app as unknown as { showHeightNumbers: boolean }).showHeightNumbers;
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'n' }));
+    expect((app as unknown as { showHeightNumbers: boolean }).showHeightNumbers).toBe(!heightNumbersBefore);
+    app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'n' }));
+    expect((app as unknown as { showHeightNumbers: boolean }).showHeightNumbers).toBe(heightNumbersBefore);
 
     app.onDeployPreviewKey(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true }));
     expect(app.cmdOn).toBe(true);

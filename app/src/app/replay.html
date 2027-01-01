@@ -1,4 +1,4 @@
-<main class="app-shell" [class.help-open]="help.on()" [class.full-width]="fillsWindow()" [class.laptop-layout]="layout.laptop()" [style.--cols]="45" [style.--cell-w.px]="boardCellWidth()" [style.--cell-h.px]="boardCellHeight()">
+<main class="app-shell" [class.zoomed]="isMapZoomed()" [class.help-open]="help.on()" [class.full-width]="fillsWindow()" [class.laptop-layout]="layout.laptop()" [style.--cols]="visibleColumns().length" [style.--rows]="visibleRows().length" [style.--cell-w.px]="boardCellWidth()" [style.--cell-h.px]="boardCellHeight()">
   <input #turnFile id="turnFile" type="file" accept=".txt,.pdf,application/pdf" (change)="onTurnFileSelected($event)" hidden />
 
   <div class="board-column">
@@ -23,17 +23,16 @@
       <span class="muted">Parsing...</span>
     }
     <div class="bar-actions">
-      <button type="button" class="session-action" title="Choose a setup or replay turn. A file with both asks which one to load." (click)="queueTurnLoad(turnFile)">Load Turn</button>
-      @if (hasSetup()) {
-        <button
-          type="button"
-          class="session-action"
-          title="Open the battlefield setup"
-          (click)="openSetup()"
-        >Setup</button>
-        @if (setupTurnLabel()) {
-          <span class="muted turn-label">{{ setupTurnLabel() }}</span>
-        }
+      <button type="button" class="session-action" title="Open a setup or replay file." (click)="queueTurnLoad(turnFile)">Load Turn</button>
+      <button
+        type="button"
+        class="session-action screen-toggle"
+        [disabled]="!hasSetup()"
+        [title]="hasSetup() ? 'Open the setup.' : 'No setup is loaded.'"
+        (click)="openSetup()"
+      >Setup</button>
+      @if (hasSetup() && setupTurnLabel()) {
+        <span class="muted turn-label">{{ setupTurnLabel() }}</span>
       }
     </div>
   </div>
@@ -71,63 +70,86 @@
   @if (battle) {
     <section class="map panel">
       <div class="replay-modes">
-        <button
-          type="button"
-          class="hide-feds"
-          [class.active]="fedsHidden"
-          [attr.aria-pressed]="fedsHidden"
-          [title]="fedsHidden ? 'Show federations on the battle field' : 'Hide federations to see the terrain'"
-          (click)="toggleFedsHidden()"
-        >{{ fedsHidden ? 'Show' : 'Hide' }}</button>
-        <button
-          type="button"
-          class="mode-toggle"
-          [class.active]="combatView === 'all'"
-          [attr.aria-pressed]="combatView === 'all'"
-          title="Toggle combat marks for the federation under the pointer, or for every federation"
-          (click)="toggleCombatView()"
-        >{{ combatView === 'fed' ? 'Fed Combat' : 'All Combat' }}</button>
-        <button
-          type="button"
-          class="mode-toggle"
-          [class.active]="rangeOn"
-          [attr.aria-pressed]="rangeOn"
-          title="RG shows firing range and march.&#10;Red line: army A firing range, facing down the map.&#10;Blue line: army B firing range, facing up the map.&#10;Dashed orange line: how far that army can march from where they are now.&#10;Hover a federation to show only that federation:&#10;Light red or blue box: that federation's current firing range to either side and in front.&#10;Dashed light red or blue box: firing range from where it stood when the bound started.&#10;Bright squares: hidden by line of sight.&#10;Solid gold line: that federation's march this bound."
-          (click)="toggleRange()"
-        >RG</button>
-        <button
-          type="button"
-          class="mode-toggle"
-          [class.active]="tipsOn"
-          [attr.aria-pressed]="tipsOn"
-          title="Show or hide the federation tooltip"
-          (click)="toggleTips()"
-        >Tips</button>
-        <button
-          type="button"
-          class="mode-toggle"
-          [class.active]="showMovementPath"
-          [attr.aria-pressed]="showMovementPath"
-          title="Show or hide the movement path of the selected federation"
-          (click)="toggleMovementPath()"
-        >Path</button>
-        <button
-          type="button"
-          class="mode-toggle"
-          [class.active]="help.on()"
-          [attr.aria-pressed]="help.on()"
-          title="Show or hide order help. Click a federation to see its order."
-          (click)="toggleHelp()"
-        >Help</button>
-        @if (holdLabel()) {
-          <span class="replay-hold">{{ holdLabel() }}</span>
-        }
+        <div class="map-view-modes">
+          <button
+            type="button"
+            class="hide-feds"
+            [class.active]="fedsHidden"
+            [attr.aria-pressed]="fedsHidden"
+            [title]="fedsHidden ? 'Show federations on the map.' : 'Hide federations so you can see the terrain.'"
+            (click)="toggleFedsHidden()"
+          >{{ fedsHidden ? 'Show' : 'Hide' }}</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="rangeOn"
+            [attr.aria-pressed]="rangeOn"
+            title="Show firing range. Hover a federation to see only that federation."
+            (click)="toggleRange()"
+          >Rg</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="moveOn"
+            [attr.aria-pressed]="moveOn"
+            title="Show how far each army can march this round. Hover a federation to see only that federation."
+            (click)="toggleMove()"
+          >Move</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="tipsOn"
+            [attr.aria-pressed]="tipsOn"
+            title="Show federation details when you hover a chip."
+            (click)="toggleTips()"
+          >Tips</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="showMovementPath"
+            [attr.aria-pressed]="showMovementPath"
+            title="Show the path this federation has taken. Click a federation first."
+            (click)="toggleMovementPath()"
+          >Path</button>
+          <button
+            type="button"
+            class="field-toggle"
+            [class.active]="zoomPressed()"
+            [attr.aria-pressed]="zoomPressed()"
+            [title]="isMapZoomed() ? 'Show the whole battle field.' : 'Click map and drag to form a rectangle to zoom into.'"
+            (click)="toggleMapZoom()"
+          >Zoom</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="help.on()"
+            [attr.aria-pressed]="help.on()"
+            title="Open order help. Click a federation to read its order."
+            (click)="toggleHelp()"
+          >Help</button>
+          <button
+            type="button"
+            class="mode-toggle"
+            [class.active]="showHeightNumbers"
+            [attr.aria-pressed]="showHeightNumbers"
+            [title]="showHeightNumbers ? 'Hide the height numbers on the map.' : 'Show the height numbers on the map.'"
+            (click)="toggleHeightNumbers()"
+          >Num</button>
+          <button
+            type="button"
+            class="mode-toggle combat-toggle"
+            [class.active]="combatView === 'all'"
+            [attr.aria-pressed]="combatView === 'all'"
+            [title]="combatView === 'fed' ? 'Show combat marks for every federation.' : 'Show combat marks only for the federation under the pointer.'"
+            (click)="toggleCombatView()"
+          >{{ combatView === 'fed' ? 'Fed Combat' : 'All Combat' }}</button>
+        </div>
         <div class="replay-chip-modes" role="radiogroup" aria-label="Federation chip display">
-          <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedNo'" [class.active]="chipMode === 'fedNo'" (click)="chipMode = 'fedNo'">No</button>
-          <button type="button" role="radio" [attr.aria-checked]="chipMode === 'fedType'" [class.active]="chipMode === 'fedType'" (click)="chipMode = 'fedType'">Ty</button>
-          <button type="button" role="radio" [attr.aria-checked]="chipMode === 'effectiveness'" [class.active]="chipMode === 'effectiveness'" (click)="chipMode = 'effectiveness'">EF</button>
-          <button type="button" role="radio" [attr.aria-checked]="chipMode === 'order'" [class.active]="chipMode === 'order'" (click)="chipMode = 'order'">Ord</button>
-          <button type="button" role="radio" [attr.aria-checked]="chipMode === 'formation'" [class.active]="chipMode === 'formation'" (click)="chipMode = 'formation'">Form</button>
+          <button type="button" role="radio" title="Show federation numbers." [attr.aria-checked]="chipMode === 'fedNo'" [class.active]="chipMode === 'fedNo'" (click)="chipMode = 'fedNo'">No</button>
+          <button type="button" role="radio" title="Show troop type." [attr.aria-checked]="chipMode === 'fedType'" [class.active]="chipMode === 'fedType'" (click)="chipMode = 'fedType'">Ty</button>
+          <button type="button" role="radio" title="Show effectiveness." [attr.aria-checked]="chipMode === 'effectiveness'" [class.active]="chipMode === 'effectiveness'" (click)="chipMode = 'effectiveness'">EF</button>
+          <button type="button" role="radio" title="Show order number." [attr.aria-checked]="chipMode === 'order'" [class.active]="chipMode === 'order'" (click)="chipMode = 'order'">Ord</button>
+          <button type="button" role="radio" title="Show formation." [attr.aria-checked]="chipMode === 'formation'" [class.active]="chipMode === 'formation'" (click)="chipMode = 'formation'">Form</button>
         </div>
       </div>
       <div class="replay-transport">
@@ -145,6 +167,9 @@
         <span>{{ frameLabel() }}</span>
         @if (moraleLabel()) {
           <span>{{ moraleLabel() }}</span>
+        }
+        @if (holdLabel()) {
+          <span class="replay-hold">{{ holdLabel() }}</span>
         }
         @if (captureWinLabel()) {
           <span>{{ captureWinLabel() }}</span>
@@ -167,19 +192,28 @@
         </div>
       }
       <div class="map-frame">
+      @if (pathHint(); as hint) {
+        <p class="move-hint">{{ hint }}</p>
+      }
+      @if (zoomHint(); as hint) {
+        <p class="move-hint">{{ hint }}</p>
+      }
       <div
         class="map-grid"
-        [style.grid-template-columns]="'var(--axis-w) repeat(45, var(--cell-w))'"
+        [class.zoomed]="isMapZoomed()"
+        [style.grid-template-columns]="'var(--axis-w) repeat(' + visibleColumns().length + ', var(--cell-w))'"
       >
         <div class="axis corner"></div>
-        @for (column of columns; track column) {
+        @for (column of visibleColumns(); track column) {
           <div class="axis">{{ column }}</div>
         }
-        @for (row of rows; track row[0].y) {
+        @for (row of visibleRows(); track row[0].y) {
           <div class="axis row-axis">{{ row[0].y }}</div>
           @for (cell of row; track cell.x) {
             <div
               class="cell"
+              [attr.data-x]="cell.x"
+              [attr.data-y]="cell.y"
               [style.background-color]="heightColor(cell.height)"
               [style.box-shadow]="cellShadow(cell)"
               [class.zone-n]="onZoneEdge(cell, 'n')"
@@ -190,6 +224,9 @@
               [class.entrenched]="hasEntrenchment(cell.x, cell.y)"
               [class.combat-cell]="cellLinked(cell.x, cell.y)"
               [class.melee-illegal]="meleeIllegal(cell.x, cell.y)"
+              (mousedown)="onCellMouseDown(cell.x, cell.y)"
+              (click)="onCellClick(cell.x, cell.y)"
+              (mouseenter)="onCellMouseEnter(cell.x, cell.y)"
             >
               @if (strategicPointMark(cell.x, cell.y); as mark) {
                 <span class="sp-label">{{ mark }}</span>
@@ -210,7 +247,8 @@
                         [class.fire-in]="firedOnBy(unit)"
                         [class.melee-link]="inMelee(unit)"
                         draggable="false"
-                        (click)="clickUnit(unit)"
+                        (mousedown)="onUnitMouseDown(unit, $event)"
+                        (click)="clickUnit(unit, $event)"
                         (mouseenter)="hoverUnit(unit, $event)"
                         (mousemove)="moveHover($event)"
                         (mouseleave)="clearHover()"

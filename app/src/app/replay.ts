@@ -55,9 +55,17 @@ export class ReplayComponent implements OnDestroy {
   protected fedsHidden = false;
   protected combatView: 'fed' | 'all' = 'fed';
   protected rangeOn = false;
+  protected moveOn = false;
   protected tipsOn = false;
   protected showHeightNumbers = false;
   protected showMovementPath = false;
+  protected mapZoomed = false;
+  protected zoomPicking = false;
+  private zoomAnchor: { x: number; y: number } | null = null;
+  private zoomHover: { x: number; y: number } | null = null;
+  private zoomWindowRect: { minX: number; maxX: number; minY: number; maxY: number } | null = null;
+  private zoomDragMoved = false;
+  private zoomSkipClick = false;
   protected hovered: ReplayUnit | null = null;
   protected helpUnit: ReplayUnit | null = null;
   protected tipLeft = 0;
@@ -439,6 +447,133 @@ export class ReplayComponent implements OnDestroy {
 
   protected toggleRange(): void {
     this.rangeOn = !this.rangeOn;
+    if (this.rangeOn) {
+      this.moveOn = false;
+    }
+  }
+
+  protected toggleMove(): void {
+    this.moveOn = !this.moveOn;
+    if (this.moveOn) {
+      this.rangeOn = false;
+    }
+  }
+
+  protected toggleHeightNumbers(): void {
+    this.showHeightNumbers = !this.showHeightNumbers;
+    this.storeShowHeightNumbers();
+    this.changeDetector.markForCheck();
+  }
+
+  protected toggleMapZoom(): void {
+    if (this.mapZoomed) {
+      this.clearZoom();
+      this.changeDetector.markForCheck();
+      this.queueMapRowFit();
+      return;
+    }
+    if (this.zoomPicking) {
+      this.clearZoomPick();
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.zoomPicking = true;
+    this.zoomAnchor = null;
+    this.zoomHover = null;
+    this.changeDetector.markForCheck();
+  }
+
+  protected zoomPressed(): boolean {
+    return this.zoomPicking || this.isMapZoomed();
+  }
+
+  protected isMapZoomed(): boolean {
+    return this.mapZoomed && !!this.zoomWindowRect;
+  }
+
+  protected visibleColumns(): number[] {
+    const window = this.zoomWindow();
+    if (!window) {
+      return this.columns;
+    }
+    return this.columns.filter((column) => column >= window.minX && column <= window.maxX);
+  }
+
+  protected visibleRows(): MapCell[][] {
+    const window = this.zoomWindow();
+    if (!window) {
+      return this.rows;
+    }
+    return this.rows
+      .filter((row) => {
+        const y = row[0]?.y;
+        return y !== undefined && y >= window.minY && y <= window.maxY;
+      })
+      .map((row) => row.filter((cell) => cell.x >= window.minX && cell.x <= window.maxX));
+  }
+
+  protected zoomHint(): string {
+    if (!this.zoomPicking) {
+      return '';
+    }
+    return this.zoomAnchor ? 'Drag or click the other corner' : 'Click map and drag to form a rectangle';
+  }
+
+  protected pathHint(): string {
+    if (!this.showMovementPath || this.zoomPicking) {
+      return '';
+    }
+    if (!this.helpUnit && !this.hovered) {
+      return 'Click a federation';
+    }
+    return '';
+  }
+
+  protected onCellMouseDown(x: number, y: number): void {
+    if (!this.zoomPicking) {
+      return;
+    }
+    this.zoomDragMoved = false;
+    if (!this.zoomAnchor) {
+      this.zoomAnchor = { x, y };
+      this.zoomHover = { x, y };
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  protected onCellClick(x: number, y: number): void {
+    if (!this.zoomPicking) {
+      return;
+    }
+    if (this.zoomSkipClick) {
+      this.zoomSkipClick = false;
+      return;
+    }
+    if (this.zoomAnchor && this.zoomAnchor.x === x && this.zoomAnchor.y === y && !this.zoomDragMoved) {
+      return;
+    }
+    this.pickZoomCorner(x, y);
+  }
+
+  protected onCellMouseEnter(x: number, y: number): void {
+    if (!this.zoomPicking || !this.zoomAnchor) {
+      return;
+    }
+    if (this.zoomHover?.x === x && this.zoomHover.y === y) {
+      return;
+    }
+    this.zoomHover = { x, y };
+    this.zoomDragMoved = true;
+    this.changeDetector.markForCheck();
+  }
+
+  @HostListener('document:mouseup')
+  protected onReplayMouseUp(): void {
+    if (!this.zoomPicking || !this.zoomAnchor || !this.zoomDragMoved || !this.zoomHover) {
+      return;
+    }
+    this.zoomSkipClick = true;
+    this.pickZoomCorner(this.zoomHover.x, this.zoomHover.y);
   }
 
   protected toggleTips(): void {
@@ -474,8 +609,8 @@ export class ReplayComponent implements OnDestroy {
       last = key;
       dots.push({
         key: `${index}:${key}`,
-        x: metrics.axis + (unit.x - 1) * metrics.cellW + metrics.cellW / 2,
-        y: metrics.axisY + (unit.y - 1) * metrics.cellH + metrics.cellH / 2,
+        x: metrics.axis + (unit.x - metrics.minX) * metrics.cellW + metrics.cellW / 2,
+        y: metrics.axisY + (unit.y - metrics.minY) * metrics.cellH + metrics.cellH / 2,
       });
     }
     if (dots.length < 2) {
@@ -496,7 +631,7 @@ export class ReplayComponent implements OnDestroy {
   }
 
   protected boardCellWidth(): number {
-    return this.layout.cellWidth(45, this.help.on());
+    return this.layout.cellWidth(this.visibleColumns().length, this.help.on());
   }
 
   protected boardCellHeight(): number {
@@ -515,15 +650,78 @@ export class ReplayComponent implements OnDestroy {
 
   @HostListener('document:keydown', ['$event'])
   protected onReplayKey(event: KeyboardEvent): void {
-    if (event.key !== 'F1' || event.ctrlKey || event.metaKey || event.altKey || event.repeat) {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }
     const target = event.target;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
       return;
     }
-    event.preventDefault();
-    this.toggleHelp();
+    if (event.key === 'Escape' && this.zoomPicking) {
+      event.preventDefault();
+      this.clearZoomPick();
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (event.repeat) {
+      return;
+    }
+    if (event.key === 'F1') {
+      event.preventDefault();
+      this.toggleHelp();
+      return;
+    }
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      this.step(-1);
+      return;
+    }
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      this.step(1);
+      return;
+    }
+    if (event.key === ' ' || event.key === 'Spacebar') {
+      event.preventDefault();
+      this.togglePlay();
+      return;
+    }
+    const key = event.key.toLowerCase();
+    if (key === 'h') {
+      event.preventDefault();
+      this.toggleFedsHidden();
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (key === 'r') {
+      event.preventDefault();
+      this.toggleRange();
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (key === 'm') {
+      event.preventDefault();
+      this.toggleMove();
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (key === 't') {
+      event.preventDefault();
+      this.toggleTips();
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (key === 'z') {
+      event.preventDefault();
+      this.toggleMapZoom();
+      this.changeDetector.markForCheck();
+      return;
+    }
+    if (key === 'n') {
+      event.preventDefault();
+      this.toggleHeightNumbers();
+      this.changeDetector.markForCheck();
+    }
   }
 
   @HostListener('window:resize')
@@ -571,14 +769,32 @@ export class ReplayComponent implements OnDestroy {
       parseFloat(mapStyle.borderBottomWidth) -
       parseFloat(shellStyle.paddingBottom) -
       2;
-    const next = Math.max(16, Math.floor(available / 41));
+    const rowCount = this.visibleRows().length + 1;
+    const next = Math.max(16, Math.floor(available / Math.max(2, rowCount)));
     if (next !== this.mapRowHeight) {
       this.mapRowHeight = next;
       this.changeDetector.markForCheck();
     }
   }
 
-  protected clickUnit(unit: ReplayUnit): void {
+  protected onUnitMouseDown(unit: ReplayUnit, event: Event): void {
+    event.stopPropagation();
+    this.onCellMouseDown(unit.x, unit.y);
+  }
+
+  protected clickUnit(unit: ReplayUnit, event?: Event): void {
+    event?.stopPropagation();
+    if (this.zoomPicking) {
+      if (this.zoomSkipClick) {
+        this.zoomSkipClick = false;
+        return;
+      }
+      if (this.zoomAnchor && this.zoomAnchor.x === unit.x && this.zoomAnchor.y === unit.y && !this.zoomDragMoved) {
+        return;
+      }
+      this.pickZoomCorner(unit.x, unit.y);
+      return;
+    }
     this.helpUnit = unit;
     this.changeDetector.markForCheck();
   }
@@ -610,7 +826,7 @@ export class ReplayComponent implements OnDestroy {
   }
 
   protected marchBorders(): Array<{ key: string; d: string }> {
-    if (!this.rangeOn || this.hovered) {
+    if (!this.moveOn || this.hovered) {
       return [];
     }
     const borders: Array<{ key: string; d: string }> = [];
@@ -633,7 +849,7 @@ export class ReplayComponent implements OnDestroy {
   }
 
   protected hoverMarch(): string | null {
-    if (!this.rangeOn || !this.hovered) {
+    if (!this.moveOn || !this.hovered) {
       return null;
     }
     const outline = outlineSquares(this.unitMarchSquares(this.hovered, this.boundStart(this.hovered)), this.replayMetrics());
@@ -693,8 +909,8 @@ export class ReplayComponent implements OnDestroy {
         seen.add(pixel);
         squares.push({
           key: `${estimate ? 'est' : 'now'}:${unit.side}-${unit.id}:${pixel}`,
-          x: axis + (square.x - 1) * cellW,
-          y: axisY + (square.y - 1) * cellH,
+          x: axis + (square.x - this.replayMetrics().minX) * cellW,
+          y: axisY + (square.y - this.replayMetrics().minY) * cellH,
           w: cellW,
           h: cellH,
         });
@@ -720,17 +936,17 @@ export class ReplayComponent implements OnDestroy {
     if (!range) {
       return null;
     }
-    const { cellW, cellH, axis, axisY } = this.replayMetrics();
+    const metrics = this.replayMetrics();
     const bounds = facingRangeBounds(unit, range, unit.side, 1, 45, 1, 40);
     if (!bounds) {
       return null;
     }
     return {
       key: `${unit.side}-${unit.id}`,
-      x: axis + (bounds.minX - 1) * cellW,
-      y: axisY + (bounds.minY - 1) * cellH,
-      w: (bounds.maxX - bounds.minX + 1) * cellW,
-      h: (bounds.maxY - bounds.minY + 1) * cellH,
+      x: metrics.axis + (bounds.minX - metrics.minX) * metrics.cellW,
+      y: metrics.axisY + (bounds.minY - metrics.minY) * metrics.cellH,
+      w: (bounds.maxX - bounds.minX + 1) * metrics.cellW,
+      h: (bounds.maxY - bounds.minY + 1) * metrics.cellH,
       color: unit.side === 'A' ? '#ef9a9a' : '#90caf9',
     };
   }
@@ -758,17 +974,17 @@ export class ReplayComponent implements OnDestroy {
     if (!range) {
       return null;
     }
-    const { cellW, cellH, axis, axisY } = this.replayMetrics();
+    const metrics = this.replayMetrics();
     const bounds = facingRangeBounds(unit, range, unit.side, 1, 45, 1, 40);
     if (!bounds) {
       return null;
     }
     return {
       key: `${estimate ? 'est' : 'now'}-${unit.side}-${unit.id}`,
-      x: axis + (bounds.minX - 1) * cellW,
-      y: axisY + (bounds.minY - 1) * cellH,
-      w: (bounds.maxX - bounds.minX + 1) * cellW,
-      h: (bounds.maxY - bounds.minY + 1) * cellH,
+      x: metrics.axis + (bounds.minX - metrics.minX) * metrics.cellW,
+      y: metrics.axisY + (bounds.minY - metrics.minY) * metrics.cellH,
+      w: (bounds.maxX - bounds.minX + 1) * metrics.cellW,
+      h: (bounds.maxY - bounds.minY + 1) * metrics.cellH,
       color: unit.side === 'A' ? '#c62828' : '#1565c0',
       estimate,
     };
@@ -828,22 +1044,28 @@ export class ReplayComponent implements OnDestroy {
   }
 
   private replayMetrics() {
+    const columns = this.visibleColumns();
+    const rows = this.visibleRows();
     const cellW = this.boardCellWidth();
     const cellH = this.boardCellHeight();
     const border = 1;
     const axis = 22 + border;
     const axisY = cellH + border;
+    const minX = columns[0] ?? 1;
+    const maxX = columns[columns.length - 1] ?? 45;
+    const minY = rows[0]?.[0]?.y ?? 1;
+    const maxY = rows[rows.length - 1]?.[0]?.y ?? 40;
     return {
       cellW,
       cellH,
       axis,
       axisY,
-      minX: 1,
-      maxX: 45,
-      minY: 1,
-      maxY: 40,
-      width: axis + 45 * cellW + border,
-      height: axisY + 40 * cellH + border,
+      minX,
+      maxX,
+      minY,
+      maxY,
+      width: axis + columns.length * cellW + border,
+      height: axisY + rows.length * cellH + border,
     };
   }
 
@@ -1080,6 +1302,81 @@ export class ReplayComponent implements OnDestroy {
     }
   }
 
+  private storeShowHeightNumbers(): void {
+    try {
+      localStorage.setItem('ausim.show-height-numbers', this.showHeightNumbers ? 'on' : 'off');
+    } catch {
+      // Ignore a blocked store. The choice still lasts for this visit.
+    }
+  }
+
+  private zoomWindow(): { minX: number; maxX: number; minY: number; maxY: number } | null {
+    return this.isMapZoomed() ? this.zoomWindowRect : null;
+  }
+
+  private pickZoomCorner(x: number, y: number): void {
+    if (x < 1 || x > 45 || y < 1 || y > 40) {
+      return;
+    }
+    if (!this.zoomAnchor) {
+      this.zoomAnchor = { x, y };
+      this.zoomHover = { x, y };
+      this.changeDetector.markForCheck();
+      return;
+    }
+    this.zoomWindowRect = {
+      minX: Math.min(this.zoomAnchor.x, x),
+      maxX: Math.max(this.zoomAnchor.x, x),
+      minY: Math.min(this.zoomAnchor.y, y),
+      maxY: Math.max(this.zoomAnchor.y, y),
+    };
+    this.mapZoomed = true;
+    this.clearZoomPick();
+    this.changeDetector.markForCheck();
+    this.queueMapRowFit();
+  }
+
+  private clearZoomPick(): void {
+    this.zoomPicking = false;
+    this.zoomAnchor = null;
+    this.zoomHover = null;
+    this.zoomDragMoved = false;
+  }
+
+  private clearZoom(): void {
+    this.mapZoomed = false;
+    this.zoomWindowRect = null;
+    this.clearZoomPick();
+  }
+
+  private zoomBoxShadow(x: number, y: number): string {
+    if (!this.zoomPicking || !this.zoomAnchor) {
+      return '';
+    }
+    const hover = this.zoomHover ?? this.zoomAnchor;
+    const minX = Math.min(this.zoomAnchor.x, hover.x);
+    const maxX = Math.max(this.zoomAnchor.x, hover.x);
+    const minY = Math.min(this.zoomAnchor.y, hover.y);
+    const maxY = Math.max(this.zoomAnchor.y, hover.y);
+    if (x < minX || x > maxX || y < minY || y > maxY) {
+      return '';
+    }
+    const edges: string[] = [];
+    if (y === minY) {
+      edges.push('inset 0 2px 0 #c9a227');
+    }
+    if (y === maxY) {
+      edges.push('inset 0 -2px 0 #c9a227');
+    }
+    if (x === minX) {
+      edges.push('inset 2px 0 0 #c9a227');
+    }
+    if (x === maxX) {
+      edges.push('inset -2px 0 0 #c9a227');
+    }
+    return edges.join(', ');
+  }
+
   protected glyphIsLight(height: number): boolean {
     return height === 0 || (height >= 8 && height <= 9);
   }
@@ -1194,18 +1491,21 @@ export class ReplayComponent implements OnDestroy {
   }
 
   protected cellShadow(cell: MapCell): string {
-    if (!cell.token.startsWith('$')) {
-      return '';
-    }
     const shadows: string[] = [];
-    if (!this.isSpecial(cell.x - 1, cell.y)) {
-      shadows.push('inset 3px 0 0 #000');
+    if (cell.token.startsWith('$')) {
+      if (!this.isSpecial(cell.x - 1, cell.y)) {
+        shadows.push('inset 3px 0 0 #000');
+      }
+      shadows.push('inset -3px 0 0 #000');
+      if (!this.isSpecial(cell.x, cell.y - 1)) {
+        shadows.push('inset 0 3px 0 #000');
+      }
+      shadows.push('inset 0 -3px 0 #000');
     }
-    shadows.push('inset -3px 0 0 #000');
-    if (!this.isSpecial(cell.x, cell.y - 1)) {
-      shadows.push('inset 0 3px 0 #000');
+    const zoom = this.zoomBoxShadow(cell.x, cell.y);
+    if (zoom) {
+      shadows.push(zoom);
     }
-    shadows.push('inset 0 -3px 0 #000');
     return shadows.join(', ');
   }
 
@@ -1214,6 +1514,7 @@ export class ReplayComponent implements OnDestroy {
     this.frames = battle.frames;
     this.frameIndex = 0;
     this.helpUnit = null;
+    this.clearZoom();
     this.strategicPoints = useSetup ? this.normalizeStrategicPoints(this.launch?.strategicPoints ?? []) : [];
     this.setupEntrenchments = useSetup ? (this.launch?.entrenchments ?? []) : [];
     this.knownHeights = useSetup && !!this.launch?.mapCells?.length;
